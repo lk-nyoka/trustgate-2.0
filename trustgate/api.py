@@ -401,7 +401,7 @@ def create_app(svc, users, csrf_secret, admin_key=None, cookie_secure=False,
     @app.middleware("http")
     async def disable_private_response_caching(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith(("/api/", "/console", "/intents", "/approvals", "/audit")):
+        if request.url.path.startswith(("/api/", "/console", "/intents", "/approvals", "/audit", "/mandate")):
             response.headers["Cache-Control"] = "no-store, private, max-age=0"
         return response
 
@@ -878,6 +878,84 @@ def create_app(svc, users, csrf_secret, admin_key=None, cookie_secure=False,
             if policy.user_id == user:
                 svc.revoke_mandate(token, policy.policy_id)
         return {"ok": True}
+
+    def _mandate_page(token, user, note=""):
+        from html import escape
+        policy = next((pol for pol in svc.policies.values() if pol.user_id == user), None)
+        if policy is None:
+            return page("Task mandate", "<p>No spending policy for this account yet.</p>", "mandate", token)
+        cur = svc.mandate_status(policy.policy_id)
+        rows = "".join(
+            f'<label style="display:flex;gap:8px;align-items:center;margin:6px 0">'
+            f'<input type="checkbox" name="item" value="{escape(pr.merchant_id)}|{escape(pr.product_id)}"> '
+            f'{escape(pr.name)} <span style="color:var(--fg3)">({escape(str(pr.unit_amount))} {escape(pr.currency)})</span></label>'
+            for pr in svc.registry._products.values())
+        status = "No mandate set. Only your spending rules apply."
+        revoke = ""
+        if cur:
+            names = ", ".join(escape(f"{m}/{p}") for m, p in cur["items"])
+            status = (f"<b>{escape(cur['status'])}</b>: may buy {names}; quantity up to {cur['max_quantity']}, "
+                      f"{cur['uses']} of {cur['max_purchases']} purchases used"
+                      + (f", up to {escape(cur['max_amount'])}" if cur["max_amount"] else "") + f"; expires {escape(cur['expires_at'])}.")
+            if cur["active"]:
+                revoke = (f'<form method="post" action="/mandate/revoke"><input type="hidden" name="csrf" value="{csrf_for(token)}">'
+                          '<button type="submit">Revoke mandate</button></form>')
+        body = f"""
+<h1>Task mandate</h1>
+<p>Tell TrustGate exactly what the agent was asked to buy this time. Anything outside it is held for your approval, even if your
+spending rules would allow it. You write this yourself; TrustGate does not read the agent's text to build it, and it can only make
+purchases stricter, never looser.</p>
+{('<p role="status"><b>' + escape(note) + '</b></p>') if note else ''}
+<p>{status}</p>{revoke}
+<form method="post" action="/mandate" style="margin-top:16px">
+<input type="hidden" name="csrf" value="{csrf_for(token)}">
+<fieldset style="border:1px solid var(--border,#ddd);padding:12px"><legend>Allowed items</legend>{rows}</fieldset>
+<p><label>Max quantity per purchase <input name="max_quantity" type="number" min="1" value="1"></label></p>
+<p><label>Max number of purchases <input name="max_purchases" type="number" min="1" value="1"></label></p>
+<p><label>Max amount per purchase (optional) <input name="max_amount" type="number" min="0" step="0.01"></label></p>
+<p><label>Valid for (minutes) <input name="minutes" type="number" min="1" max="1440" value="60"></label></p>
+<button type="submit">Set mandate</button>
+</form>"""
+        return page("Task mandate", body, "mandate", token)
+
+    @app.get("/mandate", response_class=HTMLResponse)
+    def mandate_form(request: Request):
+        token, user = human(request)
+        if not user:
+            return RedirectResponse("/login", status_code=303)
+        return _mandate_page(token, user)
+
+    @app.post("/mandate", response_class=HTMLResponse)
+    async def mandate_submit(request: Request):
+        token, user = human(request)
+        if not user:
+            return RedirectResponse("/login", status_code=303)
+        form = await request.form()
+        if not csrf_ok(token, form.get("csrf")):
+            return err("bad CSRF token", 403)
+        try:
+            items = [tuple(v.split("|", 1)) for v in form.getlist("item") if "|" in v]
+            amount = form.get("max_amount") or None
+            policy = next(pol for pol in svc.policies.values() if pol.user_id == user)
+            svc.create_mandate(token, policy.policy_id, items, max_quantity=int(form.get("max_quantity") or 1),
+                               max_purchases=int(form.get("max_purchases") or 1),
+                               max_amount=amount, minutes=int(form.get("minutes") or 60))
+        except (StopIteration, ApprovalError, ValueError, ArithmeticError):
+            return HTMLResponse(_mandate_page(token, user, "That mandate was not accepted. Pick at least one item and use whole numbers."), status_code=400)
+        return _mandate_page(token, user, "Mandate set.")
+
+    @app.post("/mandate/revoke", response_class=HTMLResponse)
+    async def mandate_revoke_form(request: Request):
+        token, user = human(request)
+        if not user:
+            return RedirectResponse("/login", status_code=303)
+        form = await request.form()
+        if not csrf_ok(token, form.get("csrf")):
+            return err("bad CSRF token", 403)
+        for policy in list(svc.policies.values()):
+            if policy.user_id == user:
+                svc.revoke_mandate(token, policy.policy_id)
+        return _mandate_page(token, user, "Mandate revoked.")
 
     # ── Serve React static build (production) ─────────────────────────────
     import pathlib

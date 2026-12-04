@@ -345,6 +345,7 @@ def layout(title, body, active_nav="", paypal_mode="fake", stats=None, extra_hea
               badge=total if total else None)}
     {nav_item("≡", "Audit trail", "/audit", "audit",
               badge=total if total else None)}
+    {nav_item("◎", "Task mandate", "/mandate", "mandate")}
     {nav_item("</>", "API surface", "/api-surface", "api")}
   </ul>
   <div class="sb-bottom">

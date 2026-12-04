@@ -77,3 +77,19 @@ def test_generated_benign_set_and_latency_are_measured():
     r = measure_generated_benign()
     assert r["total"] == len(GENERATED_BENIGN) == 40 and len(r["flagged"]) <= 4
     assert measure_latency(n=20)["p95_ms"] < 200
+
+
+def test_mandate_screen_sets_and_revokes_through_the_human_session():
+    env, c = make()
+    assert c.get("/mandate").status_code == 303              # not logged in
+    login(c)
+    page = c.get("/mandate")
+    assert page.status_code == 200 and "Task mandate" in page.text and "cpt-jnb-economy-180" in page.text
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page.text).group(1)
+    r = c.post("/mandate", data={"csrf": csrf, "item": "merchant_demo_airlines|cpt-jnb-economy-180",
+                                 "max_quantity": "1", "max_purchases": "1", "minutes": "60"})
+    assert r.status_code == 200 and "Mandate set" in r.text
+    assert c.post("/mandate", data={"csrf": "bad", "item": "x|y"}).status_code == 403
+    assert c.post("/mandate", data={"csrf": csrf, "max_quantity": "1"}).status_code == 400   # no items
+    assert "Mandate revoked" in c.post("/mandate/revoke", data={"csrf": csrf}).text
+    assert c.post("/mandate", data={"csrf": csrf, "item": "m|p"}, headers=AGENT).status_code in (303, 400, 403)

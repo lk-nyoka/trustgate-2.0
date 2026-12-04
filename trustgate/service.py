@@ -227,6 +227,18 @@ class TrustService:
                 self.audit.append(None, "MANDATE_REVOKED", {"policy_id": policy_id, "by": user,
                                                             "mandate_id": m["mandate_id"]})
 
+    def mandate_status(self, policy_id):
+        """What a human sees about the current task mandate (read-only, plain values)."""
+        m = self._mandates.get(policy_id)
+        if not m:
+            return None
+        active = self._active_mandate(policy_id) is not None
+        return {"mandate_id": m["mandate_id"], "active": active,
+                "status": m["status"] if m["status"] != "ACTIVE" or active else "EXPIRED",
+                "items": sorted(m["allowed"]), "max_quantity": m["max_quantity"], "max_purchases": m["max_purchases"],
+                "uses": self._mandate_uses(m), "max_amount": str(m["max_amount"]) if m["max_amount"] is not None else None,
+                "expires_at": m["expires_at"].isoformat()}
+
     def _active_mandate(self, policy_id):
         m = self._mandates.get(policy_id)
         if m and m["status"] == "ACTIVE" and self.clock() <= m["expires_at"]:
