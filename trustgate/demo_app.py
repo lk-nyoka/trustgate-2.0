@@ -128,7 +128,7 @@ def build():
     agent_key = os.getenv("AGENT_API_KEY") or "agent_" + secrets.token_urlsafe(16)
     auth.register_agent(agent_key, policy.user_id, policy.policy_id)
     svc = TrustService(demo_registry(), {policy.policy_id: policy}, auth, payments, DictPages(),
-                       audit_path=os.getenv("AUDIT_PATH") or None)
+                       audit_path=os.getenv("AUDIT_PATH") or None, state_path=os.getenv("STATE_PATH") or None)
     assistant_runner = make_runner(svc, agent_key)
     seed_demo_intents(svc, agent_key)
 

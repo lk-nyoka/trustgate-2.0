@@ -108,7 +108,7 @@ it sits behind a gate the agent cannot reach, and no model is ever in the author
 - **Try it:** hosted `/try` (no sign-in; write your own poisoned page and try to cheat as the agent) and `/how` (design, evidence, limits). Demo video: [https://youtu.be/imtx8KQTSXo](https://youtu.be/imtx8KQTSXo).
 - **Data-leak tests:** `python -m leakcheck` plants 9 canary secrets (session tokens, a second tenant's key, admin and CSRF secrets, passwords, PayPal vault token) and searches every channel the agent can read, in four stages, plus 5 planted-leak self-tests: 0 leaks, and it found and fixed one server error. See [docs/LEAK-TEST.md](docs/LEAK-TEST.md).
 - **Task mandate (new, 3 Dec 2026):** the owner's rules can allow a purchase that is not what the user asked for this time (for example an injected swap to a pricier allowed fare, a second ticket, or a second purchase). A human-set mandate (exact products, quantity, purchase count, optional amount cap) holds those for a human. 5 attacks (MAND-01 to 05) succeed without it and are stopped with it; the correct purchase still passes. It is opt-in, API-only for now (no UI), and not derived from the user's words.
-- **Tests:** 280 automated tests (`python -m pytest -q`) covering policy, approval separation, idempotency, budget reservation, payment verification, the HTTP layer and the UI; run in CI (badge above). Accessibility scan (axe, WCAG 2.1 AA) found 0 violations on the public pages; `pip-audit` reports no known vulnerable dependencies.
+- **Tests:** 288 automated tests (`python -m pytest -q`) covering policy, approval separation, idempotency, budget reservation, payment verification, the HTTP layer and the UI; run in CI (badge above). Accessibility scan (axe, WCAG 2.1 AA) found 0 violations on the public pages; `pip-audit` reports no known vulnerable dependencies.
 - **Live PayPal Sandbox run, 6 Oct 2026 (`live_check.py`):** $180 allowed and captured, $320 captured only after human approval, both re-read from PayPal and matched; the held and blocked requests created no PayPal order. See [Verified results](#verified-results).
 - **Examples:** [`examples/agent_integration.py`](examples/agent_integration.py) (agent integration in ten lines) and the Postman collection in [`postman/`](postman/) (8 of 8 checks pass in Newman).
 - **Scenarios:** see [Test scenarios](#test-scenarios) for the allow / hold / block cases.
@@ -161,7 +161,7 @@ Requires **Python 3.12+**.
 python -m venv .venv
 # Windows: .\.venv\Scripts\Activate.ps1      macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
-python -m pytest -q            # expect: 280 passed
+python -m pytest -q            # expect: 288 passed
 python -m uvicorn trustgate.demo_app:app --reload
 ```
 
@@ -187,14 +187,21 @@ route gets a `403`. A ready-made [Postman collection](postman/trustgate.postman_
 story (allow, hold, block, self-approve refused, extra fields refused) with assertions; run it in Postman or with
 `npx newman run postman/trustgate.postman_collection.json --env-var baseUrl=http://127.0.0.1:8000 --env-var demoPassword=...`.
 
+## Re-run every claim with one command
+
+```bash
+pip install -r requirements-dev.txt
+make all        # tests, red-team run (quick), leak harness; no database, keys, network or PayPal needed
+```
+
 ## What is verified, and what is not
 
-Verified: 280 automated tests (policy, approval separation, idempotency, budget reservation, payment verification,
+Verified: 288 automated tests (policy, approval separation, idempotency, budget reservation, payment verification,
 HTTP layer, UI, security headers, the public playground); a live Sandbox check on 6 Oct 2026 that completed a $180
 payment (allowed) and a $320 payment (after human approval), re-read both from PayPal, and confirmed no PayPal
 order exists for the held and blocked requests. The AI paths have been tested with scripted and stub models, not
 measured against a hosted model, and we make no detection-rate claim. The page scanner is a heuristic; the policy,
-not the scanner, is the guarantee. Merchants are fictional, state is in memory, and there are no PayPal webhooks.
+not the scanner, is the guarantee. Merchants are fictional and there are no PayPal webhooks. State survives a restart when `STATE_PATH` (and `AUDIT_PATH`) point at durable storage: budgets, approvals, request IDs, mandates and policy status are restored, a payment that was in flight at the crash is held as `PAYMENT_UNKNOWN` and counts as spent, and the service refuses to start if the state file is missing, rolled back or disagrees with the audit log. Without `STATE_PATH` (the default, and the free Render tier, whose disk is wiped on redeploy) state is in memory.
 
 ---
 
@@ -359,7 +366,7 @@ python -m pytest -q
 
 ### Application and frontend verification
 
-- **280 tests passed** with `python -m pytest -q`
+- **288 tests passed** with `python -m pytest -q`
 - Desktop and mobile layouts checked; reduced-motion behavior is supported
 - Sign-in journey covers empty, invalid, valid, refresh, logout, back-cache protection, and eight-hour expiry
 - `git diff --check` passes

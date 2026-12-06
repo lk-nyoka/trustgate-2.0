@@ -4,6 +4,7 @@ Principals are separate: an agent API key can only call propose_purchase. Approv
 policy confirmation and revocation need a human session token. The agent never
 supplies prices, payees, categories, user ids or approvals.
 """
+import functools
 import hashlib
 import os
 import json
@@ -14,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import urlparse
 
-from .policy import SEVERITY, Decision, TrustedFacts, evaluate
+from .policy import SEVERITY, Decision, Policy, TrustedFacts, evaluate
 from .scanner import ContextFlag, scan_page
 
 
@@ -84,6 +85,7 @@ class AuditLog:
         self._clock = clock
         self.events = []
         self._path = path
+        self.on_append = None  # called after each event is durable (the service saves its state here)
         if path and os.path.exists(path):
             with open(path, encoding="utf-8") as fh:
                 self.events = [json.loads(line) for line in fh if line.strip()]
@@ -102,6 +104,8 @@ class AuditLog:
                 fh.flush()
                 os.fsync(fh.fileno())
         self.events.append(row)
+        if self.on_append:
+            self.on_append()
 
     def for_intent(self, intent_id):
         return [e for e in self.events if e["intent_id"] == intent_id]
@@ -130,7 +134,7 @@ class AuditLog:
 
 
 class TrustService:
-    def __init__(self, registry, policies, auth, payments, pages=None, clock=None, audit_path=None):
+    def __init__(self, registry, policies, auth, payments, pages=None, clock=None, audit_path=None, state_path=None):
         self.registry = registry
         self.policies = dict(policies)
         self.auth = auth
@@ -144,6 +148,50 @@ class TrustService:
         self._by_request = {}  # idempotency key -> (intent_id, canonical request hash)
         self._lock = threading.RLock()  # serialises propose/approve/decline/policy changes
         self._drafts = {}  # draft_id -> reviewed-but-not-yet-activated policy draft
+        self._state_path = state_path
+        if state_path:
+            self._load_state()
+            self.audit.on_append = self._save
+
+    # ---- durable state ---------------------------------------------------
+    def _save(self):
+        if not self._state_path:
+            return
+        from . import persist
+        persist.write_atomic(self._state_path, {
+            "version": 1, "audit_head": self.audit.head(),
+            "intents": persist.encode(self._intents), "by_request": persist.encode(self._by_request),
+            "mandates": persist.encode(self._mandates), "policies": persist.encode(self.policies)})
+
+    def _load_state(self):
+        from . import persist
+        persist.allow(Policy, TrustedFacts, ContextFlag, PaymentResult)
+        if not os.path.exists(self._state_path):
+            if self.audit.events:
+                raise RuntimeError("the audit log has history but the state file is missing; starting fresh would forget "
+                                   "what was already spent. Restore the state file, or move both files aside to start clean.")
+            return
+        data = persist.read(self._state_path)
+        head = data["audit_head"]
+        n = head["length"]
+        events = self.audit.events
+        at = events[n - 1]["hash"] if 0 < n <= len(events) else ("0" * 64 if n == 0 else None)
+        if at != head["hash"]:
+            raise RuntimeError("state file is ahead of, or disagrees with, the audit log; refusing to start. "
+                               "Restore the matching audit file, or move both files aside to start clean.")
+        if len(events) > n:
+            raise RuntimeError("audit log is ahead of the state file (a crash between the two, or a rolled-back state "
+                               "file); refusing to start rather than risk forgetting a payment. Restore the newest state "
+                               "file, or move both files aside to start clean.")
+        self._intents = persist.decode(data["intents"])
+        self._by_request = persist.decode(data["by_request"])
+        self._mandates = persist.decode(data["mandates"])
+        self.policies.update(persist.decode(data["policies"]))
+        for rec in self._intents.values():  # a payment that was started and never recorded is unknown, not safe
+            if rec["state"] == "APPROVED":
+                rec["state"] = "PAYMENT_UNKNOWN"
+                self.audit.append(rec["intent_id"], "PAYMENT_UNKNOWN", {"reason": "restart during payment; reconcile with PayPal"})
+        self._save()
 
     # ---- human-only policy lifecycle -------------------------------------
     def confirm_policy(self, session_token, policy_id):
@@ -526,7 +574,7 @@ class TrustService:
 
     def _captured(self, policy_id):
         return sum((r["facts"].amount for r in self._intents.values()
-                    if r["policy_id"] == policy_id and r["state"] == "CAPTURED"), Decimal("0"))
+                    if r["policy_id"] == policy_id and r["state"] in ("CAPTURED", "PAYMENT_UNKNOWN")), Decimal("0"))
 
     def _reserved(self, policy_id, exclude=None):
         """Budget held by live approval-pending intents. Expired, declined, revoked-policy or
@@ -543,6 +591,7 @@ class TrustService:
         return self._captured(policy_id) + self._reserved(policy_id)
 
     def _execute(self, rec):
+        self._save()  # the approval is durable before PayPal is called; a crash now leaves PAYMENT_UNKNOWN, never a free budget
         facts = rec["facts"]
         spec = {"intent": "CAPTURE", "payee_id": facts.payee_id, "amount": str(facts.amount),
                 "currency": facts.currency, "reference_id": rec["intent_id"]}

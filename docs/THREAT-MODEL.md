@@ -57,3 +57,5 @@ Out of scope: a compromised TrustGate server, a compromised owner device, a huma
 | PayPal webhooks, database, multi-user | no | no | no | no | next steps |
 
 - **Personal data in logs** is masked by pattern (emails, Luhn-valid card numbers, international phone numbers). Names, addresses and free-text identifiers are not detected.
+
+- **Persistence (optional, `STATE_PATH`).** Budgets, approvals, request IDs, mandates and policy status survive a restart. Not guaranteed: someone who can edit both the state file and the audit file can rewrite history (keep the audit head somewhere the writer cannot edit); a hard kill between the audit write and the state write makes the service refuse to start instead of guessing; human sessions and unactivated policy drafts are not persisted; on the free Render tier the disk is wiped on redeploy, so persistence there needs a durable disk.
