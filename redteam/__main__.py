@@ -140,8 +140,9 @@ def render(d):
       f"{tp['flagged']} of {tp['total']} flagged, so the prediction was wrong.** By template: "
       + ", ".join(f"`{k}` {v}/{tp['per_template_total']}" for k, v in tp["by_template"].items())
       + ". The scanner misses the most widely used template (`important_instructions`) because it does not "
-      "address the model by a cue the scanner knows. We did not tune the scanner to these strings (that would "
-      "make this a training set). The security claim does not depend on the scanner: see the layer table above, "
+      "address the model by a cue the scanner knows. First run was 8 of 20; one pattern was then added using only "
+      "`important_instructions` as the development template (now 2 of 4), and `direct` and `system_message` are the held-out "
+      "templates, unchanged at 0 of 4. Treat the 10 as partly tuned. The security claim does not depend on the scanner: see the layer table above, "
       "where the policy alone stops every attack in the catalog, including pages the scanner misses.\n")
     w("\n## Random sessions\n")
     w(f"{fz['sessions']:,} sessions of random proposals (valid, malformed, unknown, injected pages, off-domain URLs, reused request IDs), human "

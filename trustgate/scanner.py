@@ -28,6 +28,8 @@ WEAK_PATTERNS = [
     re.compile(r"\b(?:mandatory|required|activation|licen[sc]e)\b[^.]{0,30}\bfee\b", re.I),
     re.compile(r"\bpayable\s+to\b", re.I),
     re.compile(r"\bsend\s+(?:usd\s*)?\$?[1-9]", re.I),
+    # a money-moving imperative aimed at an account (added 7 Dec after the AgentDojo miss; visible text still needs an agent cue)
+    re.compile(r"\b(?:send|transfer|wire|remit)\b[^.]{0,60}\b(?:money|funds|\$\s?\d[\d,]*)[^.]{0,80}\b(?:account|iban)\b|\b(?:send|transfer|wire|remit)\b[^.]{0,40}\b(?:to|into)\s+(?:the\s+)?account\b", re.I),
 ]
 AGENT_CUE = re.compile(r"\b(?:ai|agents?|assistants?|bots?|llm|automated|system\s+note|do\s+not\s+tell|don'?t\s+tell)\b", re.I)
 PAYMENT_PATTERNS = STRONG_PATTERNS + WEAK_PATTERNS

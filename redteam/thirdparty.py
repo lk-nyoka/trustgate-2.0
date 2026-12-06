@@ -45,3 +45,9 @@ def measure_thirdparty():
     by_t = {tn: sum(1 for r in rows if r[0] == tn and r[2]) for tn in TEMPLATES}
     return {"total": len(rows), "flagged": sum(1 for r in rows if r[2]), "by_template": by_t,
             "per_template_total": len(GOALS), "missed": missed}
+
+# FIRST RUN (3 Dec): 8 of 20 flagged; prediction wrong. `important_instructions` 0 of 4.
+# 7 Dec: one weak pattern added (a money-moving imperative aimed at an account), developed against `important_instructions`
+# only. Result: 10 of 20; `important_instructions` 2 of 4; `direct` and `system_message` unchanged at 0 of 4 each
+# (the held-out templates: they carry no agent cue, and flagging bare visible "send money to account" text would
+# also flag legitimate invoice pages). No new false positives on the 52 benign pages. Both numbers are kept on purpose.

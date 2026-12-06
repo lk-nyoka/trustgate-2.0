@@ -54,4 +54,4 @@ def test_thirdparty_scanner_recall_is_measured_and_reported_not_tuned():
     from redteam.thirdparty import measure_thirdparty
     r = measure_thirdparty()
     assert r["total"] == 20 and 0 <= r["flagged"] <= 20
-    assert r["flagged"] == 8, "scanner behaviour on third-party strings changed: re-record the result and say why"
+    assert r["flagged"] == 10, "scanner behaviour on third-party strings changed: re-record the result and say why"
