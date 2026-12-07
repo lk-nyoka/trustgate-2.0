@@ -16,7 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 from .landing import landing_page
 from .service import ApprovalError, AuthError, IdempotencyConflict
@@ -77,6 +77,13 @@ class PurchaseIntentIn(BaseModel):
     quantity:           StrictInt = 1
     source_url:         Optional[str] = Field(default=None, max_length=500)
     request_id:         str = Field(min_length=1, max_length=64)
+
+    @field_validator("quantity", mode="before")
+    @classmethod
+    def _no_booleans(cls, v):
+        if isinstance(v, bool):  # JSON true/false would otherwise pass as 1/0
+            raise ValueError("quantity must be an integer, not a boolean")
+        return v
 
 
 class AssistantProposalIn(BaseModel):

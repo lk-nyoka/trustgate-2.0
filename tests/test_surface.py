@@ -93,3 +93,10 @@ def test_mandate_screen_sets_and_revokes_through_the_human_session():
     assert c.post("/mandate", data={"csrf": csrf, "max_quantity": "1"}).status_code == 400   # no items
     assert "Mandate revoked" in c.post("/mandate/revoke", data={"csrf": csrf}).text
     assert c.post("/mandate", data={"csrf": csrf, "item": "m|p"}, headers=AGENT).status_code in (303, 400, 403)
+
+
+def test_boolean_quantity_is_rejected_not_read_as_one():
+    env, c = make()
+    r = c.post("/v1/purchase-intents", json={"merchant_reference": "merchant_demo_airlines",
+               "product_reference": "cpt-jnb-economy-180", "quantity": True, "request_id": "b1"}, headers=AGENT)
+    assert r.status_code == 422 and env.payments.calls == []
