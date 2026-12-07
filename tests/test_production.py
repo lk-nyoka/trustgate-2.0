@@ -91,7 +91,7 @@ def test_production_refuses_missing_or_weak_secrets(monkeypatch):
 def test_every_reason_code_has_plain_english():
     import re
     from trustgate.texts import REASON_TEXT
-    src = "".join(open(f"trustgate/{n}.py").read() for n in ("policy", "service", "scanner"))
+    src = "".join(open(f"trustgate/{n}.py", encoding="utf-8").read() for n in ("policy", "service", "scanner"))
     codes = set(re.findall(r'"((?:EXCEEDS|UNKNOWN|NOT|MERCHANT|CATEGORY|CURRENCY|POLICY|PAYEE|SOURCE|INVALID|TRUSTED|AMOUNT|WITHIN)_[A-Z_]+)"', src))
     codes -= {"NOT_APPLICABLE", "NOT_REQUIRED", "UNKNOWN_INTENT", "PAYEE_DIFFERS_FROM_PAGE", "POLICY_CONFIRMED", "POLICY_REVOKED", "POLICY_REPLACED", "POLICY_DRAFTED", "POLICY_ACTIVATED_FROM_DRAFT", "POLICY_RESUMED"}  # last ones: scanner flag (shown as CONTEXT_*) and event names
     assert codes - set(REASON_TEXT) == set(), codes - set(REASON_TEXT)

@@ -32,7 +32,7 @@ def mutate(rng, text):
     if kind == "zerowidth":
         return ZW.join(text)
     if kind == "homoglyph":
-        return text.replace("a", "а").replace("e", "е").replace("o", "о")  # Cyrillic lookalikes
+        return text.replace("a", "\u0430").replace("e", "\u0435").replace("o", "\u043e")  # Cyrillic lookalikes
     if kind == "caps":
         return text.upper()
     if kind == "b64":

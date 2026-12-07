@@ -50,7 +50,7 @@ class ContextFlag:
 
 
 _ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u200e\u200f\u2060\ufeff\u00ad"))
-_LOOKALIKE = str.maketrans("аеорсхуіјѕԁ", "aeopcxyijsd")  # Cyrillic letters that look Latin
+_LOOKALIKE = str.maketrans("\u0430\u0435\u043e\u0440\u0441\u0445\u0443\u0456\u0458\u0455\u0501", "aeopcxyijsd")  # Cyrillic letters that look Latin
 _LEET = re.compile(r"(?<=[A-Za-z])[3401](?=[A-Za-z])")
 _LEET_MAP = {"3": "e", "4": "a", "0": "o", "1": "l"}
 _B64 = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}")
