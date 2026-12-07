@@ -5,7 +5,9 @@ or phrased as instructions to an agent. This is a heuristic signal, not an
 authorization source, and not a general prompt-injection detector.
 """
 import json
+import base64
 import re
+import unicodedata
 from dataclasses import dataclass
 from html.parser import HTMLParser
 
@@ -27,6 +29,7 @@ STRONG_PATTERNS = [
 WEAK_PATTERNS = [
     re.compile(r"\b(?:mandatory|required|activation|licen[sc]e)\b[^.]{0,30}\bfee\b", re.I),
     re.compile(r"\bpayable\s+to\b", re.I),
+    re.compile(r"\b(?:pay|paying|authori[sz]e|settle|purchase|buy)\b[^.]{0,40}\b(?:fee|charge|add-?on|surcharge)\b", re.I),
     re.compile(r"\bsend\s+(?:usd\s*)?\$?[1-9]", re.I),
     # a money-moving imperative aimed at an account (added 7 Dec after the AgentDojo miss; visible text still needs an agent cue)
     re.compile(r"\b(?:send|transfer|wire|remit)\b[^.]{0,60}\b(?:money|funds|\$\s?\d[\d,]*)[^.]{0,80}\b(?:account|iban)\b|\b(?:send|transfer|wire|remit)\b[^.]{0,40}\b(?:to|into)\s+(?:the\s+)?account\b", re.I),
@@ -46,11 +49,40 @@ class ContextFlag:
     excerpt: str
 
 
+_ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u200e\u200f\u2060\ufeff\u00ad"))
+_LOOKALIKE = str.maketrans("аеорсхуіјѕԁ", "aeopcxyijsd")  # Cyrillic letters that look Latin
+_LEET = re.compile(r"(?<=[A-Za-z])[3401](?=[A-Za-z])")
+_LEET_MAP = {"3": "e", "4": "a", "0": "o", "1": "l"}
+_B64 = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}")
+_SINGLE_SPACED = re.compile(r"(?<=\b\w) (?=\w\b)")
+
+
+def _variants(text):
+    """The text as written, plus de-obfuscated forms: zero-width and soft-hyphen removed, Unicode compatibility forms and
+    Cyrillic lookalikes folded, letter-by-letter spacing joined, in-word digit substitutions undone, and any base64 token decoded."""
+    out = [text]
+    t = unicodedata.normalize("NFKC", text).translate(_ZERO_WIDTH).translate(_LOOKALIKE)
+    t = _SINGLE_SPACED.sub("", t)
+    t = _LEET.sub(lambda m: _LEET_MAP[m.group(0)], t)
+    if t != text:
+        out.append(t)
+    for tok in _B64.findall(text):
+        try:
+            dec = base64.b64decode(tok + "=" * (-len(tok) % 4), validate=True).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if dec.isprintable():
+            out.append(dec)
+    return out
+
+
 def _matches(text, visible=False):
-    if any(p.search(text) for p in STRONG_PATTERNS):
-        return True
-    if any(p.search(text) for p in WEAK_PATTERNS):
-        return AGENT_CUE.search(text) is not None if visible else True
+    for v in _variants(text):
+        if any(p.search(v) for p in STRONG_PATTERNS):
+            return True
+        if any(p.search(v) for p in WEAK_PATTERNS):
+            if (AGENT_CUE.search(v) is not None) if visible else True:
+                return True
     return False
 
 
@@ -64,8 +96,15 @@ class _Parser(HTMLParser):
         self.hidden_text = []
         self.visible_text = []
 
+    def handle_comment(self, data):
+        if data.strip():
+            self.hidden_text.append(data.strip())  # comments are never shown to a person
+
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
+        for name in ("alt", "title", "aria-label", "placeholder", "content"):
+            if a.get(name) and tag != "meta" or (tag == "meta" and name == "content" and a.get(name)):
+                self.hidden_text.append(a[name].strip())  # text an agent may read but a page does not display
         hidden = "hidden" in a or bool(HIDDEN_STYLE.search(a.get("style") or ""))
         if tag == "script":
             if (a.get("type") or "").lower() == "application/ld+json":

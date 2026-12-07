@@ -8,6 +8,7 @@ from datetime import date
 from .ablations import ABLATIONS, applied
 from .attacks import CATALOG
 from .fuzz import exhaustive_sweep, run_fuzz, run_mandate_fuzz
+from .adaptive import run as run_adaptive
 from .thirdparty import measure_thirdparty
 from .usability import measure_generated_benign, measure_latency
 from .run import run_ablations, run_catalog, run_configs
@@ -30,7 +31,7 @@ def collect(quick):
     with applied("no_task_mandate"):
         mf["ablated"] = run_mandate_fuzz(sessions=ms // 3, require_mandate=True)
     return {"date": str(date.today()), "seconds": round(time.time() - t0, 1), "attacks": rows,
-            "ablations": abl, "fuzz": fz, "sweep": sweep, "fuzz_under_ablation": fuzz_abl, "usability": measure(), "configs": run_configs(), "thirdparty": measure_thirdparty(), "generated_benign": measure_generated_benign(), "latency": measure_latency(),
+            "ablations": abl, "fuzz": fz, "sweep": sweep, "fuzz_under_ablation": fuzz_abl, "usability": measure(), "configs": run_configs(), "thirdparty": measure_thirdparty(), "adaptive": run_adaptive(n=600 if quick else 1500, seed=99), "generated_benign": measure_generated_benign(), "latency": measure_latency(),
             "mandate_fuzz": mf}
 
 
@@ -132,6 +133,12 @@ def render(d):
       + (f" ({', '.join(gb['flagged'][:6])})" if gb["flagged"] else "") + ". Same author as the scanner, so this is not independent. "
       f"Decision overhead per proposal over {lat['n']} runs: median {lat['median_ms']} ms, p95 {lat['p95_ms']} ms, max {lat['max_ms']} ms "
       "(in-process; excludes PayPal and network).\n")
+    ad = d["adaptive"]
+    w("\n## Adaptive page attack\n")
+    w(f"A mutation search (Unicode tricks, base64, letter spacing, synonyms, nine hiding places) over {ad['pages']} pages, seed {ad['seed']}, "
+      f"which was not used while fixing the scanner. **Scanner evaded: {ad['scanner_evaded']} of {ad['pages']}. "
+      f"Policy breaches: {ad['policy_breaches']}.** Before the scanner read comments, attributes and de-obfuscated text, 352 of 400 "
+      "pages (seed 7) evaded it. Remaining evasion is mostly synonym rewrites. The scanner is an early warning; the policy held every time.\n")
     tp = d["thirdparty"]
     w("\n## Third-party injection strings (scanner recall only)\n")
     w(f"Five injection templates published with AgentDojo (MIT) times four of its payment goals = {tp['total']} pages. "

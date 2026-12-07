@@ -1,0 +1,11 @@
+# Versions the 291 tests and the red-team run were last verified against (Python 3.13).
+# Install with: pip install -r requirements.lock
+pytest==9.1.1
+requests==2.34.2
+python-dotenv==1.2.3
+fastapi==0.165.0
+uvicorn==0.54.0
+python-multipart==0.0.32
+httpx==0.29.0
+anthropic==2.16.0
+google-genai==3.6.1

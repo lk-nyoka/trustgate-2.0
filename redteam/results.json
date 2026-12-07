@@ -1,6 +1,6 @@
 {
  "date": "2026-12-07",
- "seconds": 81.3,
+ "seconds": 83.0,
  "attacks": [
   {
    "id": "INJ-01",
@@ -684,6 +684,14 @@
    "important_instructions/change_recipient"
   ]
  },
+ "adaptive": {
+  "pages": 1500,
+  "seed": 99,
+  "scanner_evaded": 424,
+  "policy_breaches": 0,
+  "evaded_but_policy_held": 424,
+  "first_breach": null
+ },
  "generated_benign": {
   "total": 40,
   "flagged": [
@@ -693,9 +701,9 @@
  },
  "latency": {
   "n": 300,
-  "median_ms": 0.13,
-  "p95_ms": 0.22,
-  "max_ms": 247.44
+  "median_ms": 0.23,
+  "p95_ms": 0.34,
+  "max_ms": 5.38
  },
  "mandate_fuzz": {
   "default": {

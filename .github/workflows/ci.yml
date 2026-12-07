@@ -18,3 +18,16 @@ jobs:
         run: python -m redteam --quick
       - name: Data-leak harness (fails the build if a planted secret reaches the agent, a log or the audit trail)
         run: python -m leakcheck --seeds 2
+      - name: Adaptive page attack (fails the build on any policy breach)
+        run: python -m redteam.adaptive --n 300 --seed 99 > adaptive.txt && python -c "import ast,sys; r=ast.literal_eval(open('adaptive.txt').read()); sys.exit(1 if r['policy_breaches'] else 0)"
+      - name: Offline audit verifier self-check
+        run: python -m pytest -q tests/test_verify.py
+      - name: Keep the evidence
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence
+          path: |
+            docs/RED-TEAM.md
+            docs/LEAK-TEST.md
+            adaptive.txt

@@ -12,6 +12,7 @@ Every defect or gap the testing found, including the ones found by our own harne
 | F6 | 3 Dec | Scanner flagged only 8 of 20 AgentDojo-template pages; the most common template was missed 4 of 4 | Third-party strings (prediction recorded first, and wrong) | One pattern added 7 Dec, developed on that template only: now 10 of 20; the two held-out templates are unchanged at 0 of 4 | Partly open, by design: the policy layer, not the scanner, is the guarantee |
 | F7 | 5 Dec | A deleted state file with an existing audit log would have restarted with forgotten spend | Persistence tests | Service refuses to start | Fixed, tested |
 | F8 | 6 Dec | Jury review of the filed version: approvals and budgets lived in memory and reset on restart | Drawerrr review | Durable state (`STATE_PATH`), PAYMENT_UNKNOWN for in-flight payments, fail-closed recovery | Fixed in 2.0 when `STATE_PATH` is set; the filed 1.0 is unchanged |
+| F9 | 7 Dec | Our adaptive page attack evaded the scanner on 88% of 400 mutated pages: it never read HTML comments or text in attributes (`alt`, `title`, `aria-label`), and missed zero-width, lookalike-letter, letter-spaced, leetspeak and base64 text | Adaptive search (`redteam/adaptive.py`) | Scanner reads comments and attributes, and de-obfuscates text before matching; a pay-the-fee pattern added | Evasion 28% on an unseen seed (1,500 pages); synonym rewrites still evade. 0 policy breaches throughout |
 
 ## Known limits that remain
 

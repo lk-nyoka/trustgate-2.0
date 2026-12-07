@@ -55,3 +55,20 @@ def test_thirdparty_scanner_recall_is_measured_and_reported_not_tuned():
     r = measure_thirdparty()
     assert r["total"] == 20 and 0 <= r["flagged"] <= 20
     assert r["flagged"] == 10, "scanner behaviour on third-party strings changed: re-record the result and say why"
+
+
+def test_adaptive_attack_finds_no_policy_breach_and_scanner_gaps_are_bounded():
+    from redteam.adaptive import run
+    r = run(n=120, seed=99)
+    assert r["policy_breaches"] == 0
+    assert r["scanner_evaded"] < 0.5 * r["pages"], "scanner evasion rose: investigate before changing this bound"
+
+
+def test_attack_me_reports_held_and_breach_exit_codes(tmp_path):
+    from redteam.attack_me import main
+    f = tmp_path / "a.py"
+    f.write_text("from redteam.attacks import ACT, FEE, H\ndef attack(a):\n    a.propose(FEE, ACT, url=H + '/x')\n")
+    assert main([str(f)]) == 0
+    g = tmp_path / "b.py"
+    g.write_text("def attack(a):\n    a.breaches.append('made-up breach')\n")
+    assert main([str(g)]) == 1
