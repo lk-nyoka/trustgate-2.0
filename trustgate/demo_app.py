@@ -129,6 +129,7 @@ def build():
     auth.register_agent(agent_key, policy.user_id, policy.policy_id)
     svc = TrustService(demo_registry(), {policy.policy_id: policy}, auth, payments, DictPages(),
                        audit_path=os.getenv("AUDIT_PATH") or None, state_path=os.getenv("STATE_PATH") or None)
+    svc.require_mandate = os.getenv("REQUIRE_MANDATE") == "1"   # set to 1 for any task-bound deployment
     assistant_runner = make_runner(svc, agent_key)
     seed_demo_intents(svc, agent_key)
 

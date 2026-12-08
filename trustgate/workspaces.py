@@ -90,6 +90,9 @@ def seed_demo_intents(svc, agent_key):
         svc.propose_purchase(agent_key, merchant_ref, product_ref, 1, url, req_id)
 
 
+DEMO_MANDATE_MINUTES = 240
+
+
 def make_review_workspace_factory(assistant_factory=None, approval_expiry_minutes=60):
     # 60 min is a review-demo convenience only; the policy default is 10 min (demo_data.make_policy).
     """Return factory() -> (svc, agent_key, assistant_runner, user_id) for a brand-new workspace.
@@ -106,6 +109,13 @@ def make_review_workspace_factory(assistant_factory=None, approval_expiry_minute
         agent_key = "agent_" + secrets.token_urlsafe(16)
         auth.register_agent(agent_key, policy.user_id, policy.policy_id)
         svc = TrustService(demo_registry(), {policy.policy_id: policy}, auth, FakePayPal(), DictPages())
+        # Hosted review demo is task-bound: fail closed. With no live task mandate (never set, or expired)
+        # nothing is auto-approved. The workspace starts with a human-set mandate for the economy fare so the
+        # first seeded purchase is in the task; a reviewer can watch it expire, or change it on /mandate.
+        svc.require_mandate = True
+        owner = auth.issue_session(policy.user_id)
+        svc.create_mandate(owner, policy.policy_id, [("merchant_demo_airlines", "cpt-jnb-economy-180")],
+                           max_quantity=1, max_purchases=2, minutes=DEMO_MANDATE_MINUTES)
         seed_demo_intents(svc, agent_key)
         runner = assistant_factory(svc, agent_key) if assistant_factory else None
         return svc, agent_key, runner, policy.user_id

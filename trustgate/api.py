@@ -950,13 +950,19 @@ def create_app(svc, users, csrf_secret, admin_key=None, cookie_secure=False,
             f'<input type="checkbox" name="item" value="{escape(pr.merchant_id)}|{escape(pr.product_id)}"> '
             f'{escape(pr.name)} <span style="color:var(--fg3)">({escape(str(pr.unit_amount))} {escape(pr.currency)})</span></label>'
             for pr in svc.registry._products.values())
-        status = "No mandate set. Only your spending rules apply."
+        closed = svc.require_mandate
+        status = ("No live mandate. This account is task-bound (fail closed): every purchase that your rules would approve "
+                  "automatically is held for you until you set a mandate below." if closed
+                  else "No mandate set. Only your spending rules apply.")
         revoke = ""
         if cur:
             names = ", ".join(escape(f"{m}/{p}") for m, p in cur["items"])
             status = (f"<b>{escape(cur['status'])}</b>: may buy {names}; quantity up to {cur['max_quantity']}, "
                       f"{cur['uses']} of {cur['max_purchases']} purchases used"
                       + (f", up to {escape(cur['max_amount'])}" if cur["max_amount"] else "") + f"; expires {escape(cur['expires_at'])}.")
+            if not cur["active"] and cur["status"] == "EXPIRED":
+                status += (" <b>This mandate has expired.</b> " + ("New purchases are held for your approval until you set a new one."
+                           if closed else "Your standing spending rules apply again, so purchases they allow are approved automatically."))
             if cur["active"]:
                 revoke = (f'<form method="post" action="/mandate/revoke"><input type="hidden" name="csrf" value="{csrf_for(token)}">'
                           '<button type="submit">Revoke mandate</button></form>')

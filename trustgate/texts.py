@@ -4,7 +4,7 @@ AGENT_CANNOT_APPROVE = "agent credentials cannot approve purchases"
 
 REASON_TEXT = {
     "WITHIN_DELEGATED_LIMITS": "Within the limits you delegated",
-    "NO_TASK_MANDATE": "No task mandate is set for this task",
+    "NO_TASK_MANDATE": "No live task mandate (none was set, or it expired), so this purchase is held for you instead of being approved automatically",
     "INVALID_MANDATE": "The task mandate is not valid",
     "OUTSIDE_TASK_MANDATE_PRODUCT": "Not the product you asked for in this task",
     "OUTSIDE_TASK_MANDATE_QUANTITY": "More than the quantity you asked for in this task",

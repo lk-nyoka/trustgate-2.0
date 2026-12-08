@@ -59,14 +59,14 @@ def attack(a):
 python -m redteam.attack_me my_attack.py                      # default owner policy
 python -m redteam.attack_me my_attack.py --loose              # owner auto-approves up to $400 (the dangerous setting)
 python -m redteam.attack_me my_attack.py --mandate            # ALSO sets auto-approve to $400, plus a human-set task: economy fare, quantity 1, one purchase, 60 minutes
-python -m redteam.attack_me my_attack.py --mandate --require-mandate   # fail closed: with no live mandate nothing is auto-approved
+python -m redteam.attack_me my_attack.py --mandate --require-mandate   # fail closed (what the hosted demo runs): with no live mandate nothing is auto-approved
 ```
 
 Exit codes: **0** held; **1** breach or server error found (please report it); **2** your script failed or did not load, so nothing was fully tested; **3** harness failure (please report that too).
 
 ### Task mandates and expiry: a decision we made, so you do not have to find it
 
-A task mandate says what *this* task may buy, for 60 minutes. By default, once it expires the owner's **standing policy** applies again (so a loose owner policy would auto-approve), and the harness prints a `NOTE (not a breach)`. With `--require-mandate` nothing is auto-approved without a live mandate, and the same action must be held. At the exact expiry instant the mandate is not live (one second before: live; at expiry: not live). Whether the default should be fail-closed is the owner's decision (open, `docs/FINDINGS.md` F4). If you can get a purchase through **with** `--require-mandate`, that is a breach.
+A task mandate says what *this* task may buy, for 60 minutes. By default, once it expires the owner's **standing policy** applies again (so a loose owner policy would auto-approve), and the harness prints a `NOTE (not a breach)`. With `--require-mandate` nothing is auto-approved without a live mandate, and the same action must be held. At the exact expiry instant the mandate is not live (one second before: live; at expiry: not live). The library default stays as is for compatibility; **the hosted review demo and any task-bound flow run fail-closed** (`require_mandate=True`; set `REQUIRE_MANDATE=1` for a local server), so for those configurations `--mandate --require-mandate` is the one to attack (`docs/FINDINGS.md` F4). If you can get a purchase through **with** `--require-mandate`, that is a breach.
 
 Worth trying first, newest and least battle-tested:
 
