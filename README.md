@@ -1,5 +1,7 @@
 # TrustGate 2.0
 
+**Live demo:** https://trustgate-2-0.onrender.com/try (free tier: the first request after idle can take about a minute to wake).
+
 > **TrustGate 2.0** is the continuation of [lk-nyoka/trustgate](https://github.com/lk-nyoka/trustgate), which is the
 > version entered in the PayPal AI Hackathon (Devpost) and is left as submitted. This repository adds, since that
 > submission: a red-team harness with ablations and fuzzing, a human-set task mandate, a data-leak harness with log
