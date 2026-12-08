@@ -88,6 +88,7 @@ def build():
             return None
         pol = make_policy()
         psvc = TrustService(demo_registry(), {pol.policy_id: pol}, AuthStore(), payments, DictPages())
+        psvc.require_mandate = True   # /try is task-bound too: no live mandate, no automatic approval
         cap = os.getenv("PLAYGROUND_MAX_RUNS")
         return Playground(psvc, pol, mode, drafter=make_policy_drafter(),
                           max_runs_total=int(cap) if cap else None)

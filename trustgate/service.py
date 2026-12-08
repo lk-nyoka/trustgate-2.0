@@ -233,7 +233,7 @@ class TrustService:
 
     # ---- task mandate: what THIS task is allowed to buy (human-set; the agent cannot change it) ----------
     def create_mandate(self, session_token, policy_id, items, max_quantity=1, max_purchases=1,
-                       max_amount=None, minutes=60):
+                       max_amount=None, minutes=60, seconds=None):
         """The owner states what the current task may buy: exact products, a quantity cap, a purchase count and an
         optional amount cap. A purchase outside it is held for a human, never auto-approved. It can only add
         friction: the hard policy still decides block/allow first."""
@@ -249,12 +249,14 @@ class TrustService:
                     raise ApprovalError(why[0])
                 allowed.add((facts.merchant_id, facts.product_id))
             if not allowed or not isinstance(max_quantity, int) or max_quantity < 1 \
-                    or not isinstance(max_purchases, int) or max_purchases < 1 or minutes < 1:
+                    or not isinstance(max_purchases, int) or max_purchases < 1 or minutes < 1 \
+                    or (seconds is not None and not 1 <= seconds <= 3600):
                 raise ApprovalError("INVALID_MANDATE")
             mandate = {"mandate_id": "md_" + uuid.uuid4().hex[:10], "user_id": user, "allowed": frozenset(allowed),
                        "max_quantity": max_quantity, "max_purchases": max_purchases,
                        "max_amount": Decimal(str(max_amount)) if max_amount is not None else None,
-                       "expires_at": self.clock() + timedelta(minutes=minutes), "status": "ACTIVE"}
+                       "expires_at": self.clock() + (timedelta(seconds=seconds) if seconds else timedelta(minutes=minutes)),
+                       "status": "ACTIVE"}
             self._mandates[policy_id] = mandate
             self.audit.append(None, "MANDATE_CREATED", {
                 "policy_id": policy_id, "by": user, "mandate_id": mandate["mandate_id"],
