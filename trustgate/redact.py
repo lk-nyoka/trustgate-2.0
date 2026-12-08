@@ -58,6 +58,10 @@ def redact(text):
 class RedactingFilter(logging.Filter):
     def filter(self, record):
         try:
+            if record.name == "uvicorn.access" and isinstance(record.args, tuple) and len(record.args) == 5:
+                # uvicorn's access formatter unpacks five fields: keep the shape, redact each field
+                record.args = tuple(redact(x) if isinstance(x, str) else x for x in record.args)
+                return True
             record.msg = redact(record.getMessage())
             record.args = ()
         except Exception:

@@ -14,3 +14,12 @@ def test_non_card_numbers_and_prices_are_left_alone():
 
 def test_known_limit_names_and_addresses_are_not_detected():
     assert "Jane Doe" in redact("traveller Jane Doe, 12 Main Road")  # documented gap
+
+
+def test_uvicorn_access_log_records_keep_their_shape_and_are_still_redacted():
+    import logging
+    from trustgate.redact import RedactingFilter
+    rec = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+                            ("1.2.3.4", "GET", "/x?token=sk-ABCDEFGHIJKLMNOPQRSTUV", "1.1", 200), None)
+    assert RedactingFilter().filter(rec)
+    assert len(rec.args) == 5 and rec.args[4] == 200 and "ABCDEFGHIJKLMNOPQRSTUV" not in rec.args[2]
