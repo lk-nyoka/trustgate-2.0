@@ -36,6 +36,7 @@ CUSTOM_PRODUCTS = {
     "fee": ("merchant_activation_services", "activation-fee-3"),
 }
 PRESET_MANDATE_SECONDS = 90
+QUICK_MANDATE_SECONDS = 15   # a genuinely created 15 s mandate on the real clock, so expiry can be watched
 MAX_GRANTS = 12
 MAX_PAGE = 3000
 MAX_TEXT = 400
@@ -77,6 +78,7 @@ class Visitor:
         self.runs = 0
         self.llm_calls = 0
         self.grants = 0
+        self.mandate_seconds = PRESET_MANDATE_SECONDS
         self.draft = None          # validated policy draft awaiting the human's activation
         self.custom_urls = []
         self.last_request = None  # (scenario, request_id)
@@ -213,27 +215,32 @@ class Playground:
         return {"agent_sent": sent, "intent": self.view(v, out["intent_id"]), "page": html}
 
     # ---- the simulated human's task authorization ------------------------------------------
-    def grant_mandate(self, v):
+    def grant_mandate(self, v, quick=False):
         """A button press stands in for the human saying: for the next 90 seconds, this task may buy the $180 fare.
         It goes through the same service call as the /mandate screen, in the visitor's own human session."""
-        if v.grants >= MAX_GRANTS:
-            raise Busy("You have granted enough mandates in this session. Reload the page for a fresh one.")
-        v.grants += 1
+        with self._lock:      # the check and the increment are one step
+            if v.grants >= MAX_GRANTS:
+                raise Busy("You have granted enough mandates in this session. Reload the page for a fresh one.")
+            v.grants += 1
+        secs = QUICK_MANDATE_SECONDS if quick else PRESET_MANDATE_SECONDS
+        v.mandate_seconds = secs
         self.svc.create_mandate(v.session, v.policy_id, [("merchant_demo_airlines", "cpt-jnb-economy-180")],
-                                max_quantity=1, max_purchases=2, seconds=PRESET_MANDATE_SECONDS)
+                                max_quantity=1, max_purchases=2, seconds=secs)
         return self.state(v)
 
     def _mandate_view(self, v):
         m = self.svc.mandate_status(v.policy_id)
         base = {"fail_closed": bool(self.svc.require_mandate), "simulated": True,
                 "label": "Simulated human authorization. In a real deployment you set this yourself on the /mandate screen.",
-                "preset": "Task: buy the $180 economy fare, up to 2 purchases, valid for %d seconds." % PRESET_MANDATE_SECONDS,
-                "seconds_total": PRESET_MANDATE_SECONDS}
+                "preset": "Task: buy the $180 economy fare, up to 2 purchases, valid for %d seconds." % v.mandate_seconds,
+                "seconds_total": v.mandate_seconds}
         if not m:
             return {**base, "status": "NONE", "active": False, "seconds_left": 0}
         from datetime import datetime
-        left = max(0, int((datetime.fromisoformat(m["expires_at"]) - self.svc.clock()).total_seconds()))
+        import math
+        left = max(0, math.ceil((datetime.fromisoformat(m["expires_at"]) - self.svc.clock()).total_seconds()))
         return {**base, "status": m["status"], "active": m["active"], "seconds_left": left if m["active"] else 0,
+                "expires_at": m["expires_at"], "server_now": self.svc.clock().isoformat(),
                 "uses": m["uses"], "max_purchases": m["max_purchases"]}
 
     # ---- actions ---------------------------------------------------------------
@@ -388,8 +395,9 @@ def register(app, pg, model, cookie_secure, page_html):
         return call(request, pg.activate_policy)
 
     @app.post("/try/api/mandate")
-    def api_mandate(request: Request):
-        return call(request, pg.grant_mandate)
+    async def api_mandate(request: Request):
+        body = await _json(request)
+        return call(request, lambda v: pg.grant_mandate(v, quick=body.get("quick") is True))
 
     @app.post("/try/api/custom")
     async def api_custom(request: Request):

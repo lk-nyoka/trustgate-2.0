@@ -248,9 +248,13 @@ class TrustService:
                 if facts is None:
                     raise ApprovalError(why[0])
                 allowed.add((facts.merchant_id, facts.product_id))
-            if not allowed or not isinstance(max_quantity, int) or max_quantity < 1 \
-                    or not isinstance(max_purchases, int) or max_purchases < 1 or minutes < 1 \
-                    or (seconds is not None and not 1 <= seconds <= 3600):
+            def whole(x):   # a real integer: True/False are not accepted as 1/0
+                return isinstance(x, int) and not isinstance(x, bool)
+            if not allowed or not whole(max_quantity) or max_quantity < 1 \
+                    or not whole(max_purchases) or max_purchases < 1 \
+                    or not whole(minutes) or minutes < 1 \
+                    or (seconds is not None and (not whole(seconds) or not 1 <= seconds <= 3600)) \
+                    or (seconds is not None and minutes != 60):   # one duration, not two
                 raise ApprovalError("INVALID_MANDATE")
             mandate = {"mandate_id": "md_" + uuid.uuid4().hex[:10], "user_id": user, "allowed": frozenset(allowed),
                        "max_quantity": max_quantity, "max_purchases": max_purchases,

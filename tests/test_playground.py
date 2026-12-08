@@ -17,7 +17,7 @@ def make(**kw):
 def test_pages_render_and_set_cookie():
     _, _, c = make()
     r = c.get("/try")
-    assert r.status_code == 200 and "Watch what it can" in r.text and "tg_try" in r.cookies
+    assert r.status_code == 200 and "permission to spend on this" in r.text and "tg_try" in r.cookies
     assert "Offline mode" in r.text
     assert "Why we built it" in c.get("/how").text
 
@@ -231,3 +231,35 @@ def test_mandate_grants_are_capped_and_page_labels_the_simulation():
     for _ in range(12):
         assert c.post("/try/api/mandate", headers=H).status_code == 200
     assert c.post("/try/api/mandate", headers=H).status_code == 429
+
+
+def test_mandate_purchase_count_limit_and_quick_expiry_and_server_time():
+    from datetime import timedelta
+    env, pg, c = make_closed()
+    c.get("/try")
+    m = c.post("/try/api/mandate", json={"quick": True}, headers=H).json()["mandate"]
+    assert m["seconds_total"] == 15 and m["expires_at"] and m["server_now"] and 0 < m["seconds_left"] <= 15
+    run = lambda s: c.post("/try/api/run", json={"scenario": s}, headers=H).json()["intent"]
+    # two ALLOWs (note: each uses a fresh request id); the third is held for the count; the $320 and a late one are held
+    a1, a2 = run("allow"), run("allow")
+    assert (a1["state"], a2["state"]) == ("CAPTURED", "CAPTURED")
+    a3 = run("allow")
+    assert a3["state"] == "HELD_FOR_APPROVAL" and "OUTSIDE_TASK_MANDATE_PURCHASE_COUNT" in a3["reasons"]
+    env.clock.now += timedelta(seconds=14, milliseconds=900)           # sub-second edge: still live
+    assert c.get("/try/api/state", headers=H).json()["mandate"]["seconds_left"] == 1
+    env.clock.now += timedelta(milliseconds=100)                        # exactly at expiry
+    assert c.get("/try/api/state", headers=H).json()["mandate"]["status"] == "EXPIRED"
+    assert "NO_TASK_MANDATE" in run("allow")["reasons"]
+
+
+def test_mandate_duration_inputs_reject_booleans_and_mixed_durations():
+    import pytest
+    from trustgate.service import ApprovalError
+    env = Env()
+    mk = lambda **kw: env.svc.create_mandate(env.user1, env.policy.policy_id, [("merchant_demo_airlines", "cpt-jnb-economy-180")], **kw)
+    for bad in (dict(seconds=True), dict(minutes=True), dict(max_quantity=True), dict(max_purchases=True),
+                dict(seconds=0), dict(seconds=3601), dict(seconds=1.5), dict(minutes=0), dict(seconds=10, minutes=30)):
+        with pytest.raises(ApprovalError):
+            mk(**bad)
+    mk(seconds=15)
+    mk(minutes=5)

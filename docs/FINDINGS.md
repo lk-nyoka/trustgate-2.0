@@ -30,6 +30,8 @@ Every defect or gap the testing found, including the ones found by our own harne
 | H4 | 8 Dec | The attack file received the whole `Arena`: the service object, auth store, fake PayPal, human client, the oracle's breach list | An attack file could change the oracle's inputs. Not an attack with an agent key | Default mode is now BLACK-BOX (`AttackerView`: propose, host a page, move time, the human's actions as events). `--whitebox` keeps the full arena and is labelled. This is an honesty boundary, not a sandbox: run files you did not write in a container with no secrets |
 | H5 | 8 Dec | The oracle reported actions after a task mandate expired as a breach in default mode, though the product's documented default (F4) applies the owner's standing policy | First-time testers would file F4 again as a new finding | Default mode prints a NOTE (not a breach); with `--require-mandate` the same action is a breach if it is not held |
 
+| F14 | 8 Dec | `create_mandate` accepted booleans as numbers (`seconds=True` passed the lower bound) and accepted both `minutes` and `seconds` | Outside review of `/try` (same class as F10) | Booleans rejected for quantity, purchase count, minutes and seconds; one duration only | Fixed, `test_mandate_duration_inputs_reject_booleans_and_mixed_durations` |
+
 ## Documentation errors fixed
 
 | # | Found | What | Fix |

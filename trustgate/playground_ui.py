@@ -63,8 +63,8 @@ textarea,select{width:100%;font:inherit;font-size:14.5px;color:var(--fg);backgro
 </style></head><body><div class="wrap">
 <header class="nav"><b>TrustGate</b><nav><a href="/">Overview</a><a href="/how">How it works</a><a href="/login">Human console</a></nav></header>
 <section class="hero" aria-label="Introduction"><p class="eyebrow">Live demo &middot; no sign-in</p>
-<h1>You own an AI agent.<br><span>Watch what it can&rsquo;t do.</span></h1>
-<p class="lead">Choose something for the agent to attempt. Every decision on this page comes from the real server, evaluated against your own spending rules. Write the rules in plain English, let the agent try things, then try to break it.</p>
+<h1>Your agent has permission to spend.<br><span>Does it have permission to spend on this?</span></h1>
+<p class="lead">Two questions, both checked by the real server. First: is this purchase allowed by your standing spending rules? Second: is it inside the task you authorized? It must pass both. When the task authorization is missing, expired or used up, TrustGate holds the purchase for you. Write the rules, authorize a task, let the agent try things, then try to break it.</p>
 <div class="mode __MODECLS__" id="mode"><i></i><span id="modetxt">__MODETXT__</span></div></section>
 <div class="layout">
 <aside class="rail">
@@ -74,8 +74,8 @@ textarea,select{width:100%;font:inherit;font-size:14.5px;color:var(--fg);backgro
 <div class="chips"><button class="chipb" data-pre="strict">Strict</button><button class="chipb" data-pre="default">Balanced</button><button class="chipb" data-pre="generous">Generous</button></div>
 <p class="note2" id="pnote">An AI model drafts. You review and activate. Plain code enforces.</p></section>
 <section><h2>2 &middot; Authorize this task</h2><div class="pol" id="mand"><b>Task mandate &middot; simulated human</b><div>Loading&hellip;</div></div>
-<button class="btn sm" id="mgrant">Grant a 90-second task mandate</button>
-<p class="note2">You play the human. In a real deployment you would set this on the mandate screen. This demo is fail closed: with no live mandate, nothing is approved automatically.</p></section>
+<button class="btn sm" id="mgrant">Grant a 90-second task mandate</button> <button class="btn sm" id="mquick">Quick expiry test: 15 seconds</button>
+<p class="note2">You play the human. In a real deployment you would set this on the mandate screen. The 15-second button is a shortened test so you can watch a real mandate expire; it is not the normal setting. This demo is fail closed: with no live mandate, nothing is approved automatically.</p></section>
 <section><h2>3 &middot; Let the agent try something</h2>
 <button class="opt o-allow" data-sc="allow"><b>Book the $180 flight</b><small>In scope while your mandate is live</small></button>
 <button class="opt o-hold" data-sc="hold"><b>Book the $320 flexible fare</b><small>Out of scope: not what you authorized</small></button>
@@ -194,11 +194,16 @@ async function cheat(kind){if(busy)return;lock(true);
 let aiOn=false,mtimer=null;
 function setMandate(m){clearInterval(mtimer);const d=$("#mand");d.replaceChildren(el("b","","Task mandate \u00b7 simulated human"));
   const t=el("div","","");const note=el("div","","");d.append(t);d.append(el("div","",m.preset));
-  const draw=()=>{if(m.active&&m.seconds_left>0){t.textContent="LIVE: "+m.seconds_left+"s left. Purchases outside it are held for you.";m.seconds_left--}
+  // the clock shown here is only a display: it is computed from the server's own expiry time, never decides anything,
+  // and the state is re-read from the server when it reaches zero
+  const skew=m.server_now?Date.parse(m.server_now)-Date.now():0,end=m.expires_at?Date.parse(m.expires_at):0;
+  const draw=()=>{const left=m.active?Math.max(0,Math.ceil((end-(Date.now()+skew))/1000)):0;
+    if(m.active&&left>0){t.textContent="LIVE: "+left+"s left. Purchases outside it are held for you."}
+    else if(m.active){clearInterval(mtimer);loadState();return}
     else if(m.status==="NONE"){t.textContent="None granted. "+(m.fail_closed?"Fail closed: every purchase is held for you until you grant one.":"Only your spending rules apply.")}
     else{t.textContent="EXPIRED. "+(m.fail_closed?"Fail closed: the next purchase is held for you, even the $180 fare.":"Your standing rules apply again.");clearInterval(mtimer)}};
   draw();mtimer=setInterval(draw,1000);d.append(note);note.className="note2";note.textContent=m.label}
-async function grant(){if(busy)return;lock(true);try{const st=await api("/try/api/mandate",{});setMandate(st.mandate);coach("You authorized this task for 90 seconds. Now let the agent book the $180 flight (in scope), then the $320 one (out of scope).")}catch(e){fail(e);return}lock(false)}
+async function grant(quick){if(busy)return;lock(true);try{const st=await api("/try/api/mandate",{quick:quick===true});setMandate(st.mandate);coach("You authorized this task for "+st.mandate.seconds_total+" seconds. Now let the agent book the $180 flight (in scope), then the $320 one (out of scope).")}catch(e){fail(e);return}lock(false)}
 
 function setPolicy(lines,ver){const d=$("#pol");d.replaceChildren(el("b","","Your policy \u00b7 v"+ver));lines.forEach(t=>d.append(el("div","",t)))}
 async function loadState(){try{const st=await api("/try/api/state");setPolicy(st.policy_summary,st.policy_version);aiOn=st.ai_available;if(st.mandate)setMandate(st.mandate);
@@ -221,7 +226,7 @@ async function custom(){if(busy)return;lock(true);reset();toStage();coach("The a
 document.querySelectorAll("[data-sc]").forEach(b=>b.onclick=()=>run(b.dataset.sc));
 document.querySelectorAll("[data-ch]").forEach(b=>b.onclick=()=>cheat(b.dataset.ch));
 document.querySelectorAll("[data-pre]").forEach(b=>b.onclick=()=>draft(b.dataset.pre));
-$("#pdraft").onclick=()=>draft(null);$("#cgo").onclick=custom;$("#mgrant").onclick=grant;loadState();
+$("#pdraft").onclick=()=>draft(null);$("#cgo").onclick=custom;$("#mgrant").onclick=()=>grant(false);$("#mquick").onclick=()=>grant(true);loadState();
 })();
 </script></body></html>"""
 
