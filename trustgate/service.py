@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import urlparse
 
+from .payment_errors import PaymentDeclined
 from .policy import SEVERITY, Decision, Policy, TrustedFacts, evaluate
 from .scanner import ContextFlag, scan_page
 
@@ -580,7 +581,8 @@ class TrustService:
 
     def _captured(self, policy_id):
         return sum((r["facts"].amount for r in self._intents.values()
-                    if r["policy_id"] == policy_id and r["state"] in ("CAPTURED", "PAYMENT_UNKNOWN")), Decimal("0"))
+                    if r["policy_id"] == policy_id
+                    and r["state"] in ("CAPTURED", "PAYMENT_UNKNOWN", "PAYMENT_MISMATCH")), Decimal("0"))   # money may have moved: stays spent until reconciled
 
     def _reserved(self, policy_id, exclude=None):
         """Budget held by live approval-pending intents. Expired, declined, revoked-policy or
@@ -603,9 +605,14 @@ class TrustService:
                 "currency": facts.currency, "reference_id": rec["intent_id"]}
         try:
             result = self.payments.charge(spec, idempotency_key="exec:" + rec["intent_id"])
-        except Exception as exc:  # adapter failure
+        except PaymentDeclined as exc:   # definitive refusal before any money moved: the budget is released
             rec["state"] = "PAYMENT_FAILED"
             self.audit.append(rec["intent_id"], "PAYMENT_FAILED", {"error": str(exc)})
+            return
+        except Exception as exc:         # anything else: we cannot tell whether the money moved, so it stays reserved
+            rec["state"] = "PAYMENT_UNKNOWN"
+            self.audit.append(rec["intent_id"], "PAYMENT_UNKNOWN", {
+                "error": f"{type(exc).__name__}: {exc}"[:300], "budget": "stays reserved until reconciled"})
             return
         if (result.amount, result.currency, result.payee_id) != (facts.amount, facts.currency, facts.payee_id):
             rec["state"] = "PAYMENT_MISMATCH"
@@ -617,6 +624,32 @@ class TrustService:
         rec["payment"] = result
         self.audit.append(rec["intent_id"], "PAYMENT_CAPTURED", {"order_id": result.order_id,
                                                          "capture_id": result.capture_id})
+
+    def resolve_payment(self, intent_id, outcome, evidence, resolver="admin", order_id=None, capture_id=None):
+        """Reconcile a payment whose outcome was unknown (or mismatched) after checking PayPal's own records.
+        outcome 'CAPTURED': the charge happened as authorized (needs the provider's order id and capture id).
+        outcome 'FAILED':   PayPal confirms nothing was captured, so the budget is released.
+        Every resolution is audited with who resolved it and on what evidence."""
+        with self._lock:
+            rec = self._intents.get(intent_id)
+            if rec is None:
+                raise ApprovalError("NO_SUCH_INTENT")
+            if rec["state"] not in ("PAYMENT_UNKNOWN", "PAYMENT_MISMATCH"):
+                raise ApprovalError("CANNOT_RECONCILE")
+            if outcome not in ("CAPTURED", "FAILED") or not isinstance(evidence, str) or len(evidence.strip()) < 8:
+                raise ApprovalError("EVIDENCE_REQUIRED")
+            if outcome == "CAPTURED":
+                if not order_id or not capture_id:
+                    raise ApprovalError("EVIDENCE_REQUIRED")
+                f = rec["facts"]
+                rec["payment"] = PaymentResult("COMPLETED", str(order_id), f.amount, f.currency, f.payee_id, str(capture_id))
+                rec["state"] = "CAPTURED"
+            else:
+                rec["state"] = "PAYMENT_FAILED"
+            self.audit.append(intent_id, "PAYMENT_RESOLVED", {"outcome": outcome, "by": str(resolver)[:40],
+                                                             "evidence": evidence.strip()[:300]})
+            self._save()
+            return self._agent_view(rec)
 
     def _finish_block(self, rec, reasons):
         rec["state"], rec["decision"], rec["reasons"] = "BLOCKED", "BLOCK", list(reasons)

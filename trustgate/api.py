@@ -7,6 +7,7 @@ Two identities:
 import hashlib
 import hmac
 import json
+import os
 import re
 import contextvars
 import uuid
@@ -164,7 +165,7 @@ def _timeline_items(events):
     dot_map = {
         "PAYMENT_CAPTURED": "ok", "APPROVED": "ok", "POLICY_CONFIRMED": "ok", "POLICY_RESUMED": "ok",
         "HELD_FOR_APPROVAL": "warn",
-        "PAYMENT_FAILED": "bad", "PAYMENT_MISMATCH": "bad", "APPROVAL_EXPIRED": "bad",
+        "PAYMENT_FAILED": "bad", "PAYMENT_MISMATCH": "bad", "PAYMENT_UNKNOWN": "warn", "PAYMENT_RESOLVED": "ok", "APPROVAL_EXPIRED": "bad",
         "APPROVAL_REFUSED_POLICY_CHANGED": "bad", "APPROVAL_REFUSED_FACTS_CHANGED": "bad",
         "DECLINED": "bad", "POLICY_REVOKED": "bad",
     }
@@ -194,8 +195,10 @@ def _timeline_items(events):
             desc = f"By {d.get('by','?')}"
         elif e["event"] == "PAYMENT_CAPTURED":
             desc = f"Order {d.get('order_id','?')} · Capture {d.get('capture_id','?')}"
-        elif e["event"] == "PAYMENT_FAILED":
-            desc = d.get("error","")
+        elif e["event"] in ("PAYMENT_FAILED", "PAYMENT_UNKNOWN"):
+            desc = d.get("error", d.get("reason", ""))
+        elif e["event"] == "PAYMENT_RESOLVED":
+            desc = f"{d.get('outcome','?')} by {d.get('by','?')}: {d.get('evidence','')}"
         items.append(
             f'<li class="tl-item" style="--i:{i}">'
             f'<div class="tl-dot tl-dot-{dot}"></div>'
@@ -555,7 +558,9 @@ def create_app(svc, users, csrf_secret, admin_key=None, cookie_secure=False,
 
     @app.get("/healthz")
     def healthz():
-        return {"ok": True}
+        # which code is running: Render provides the commit it built; GIT_COMMIT works anywhere else
+        sha = (os.getenv("RENDER_GIT_COMMIT") or os.getenv("GIT_COMMIT") or "")[:12]
+        return {"ok": True, **({"commit": sha} if sha else {})}
 
     # ── JSON API used by the console pages ────────────────────────────────────────
 
@@ -1076,6 +1081,35 @@ purchases stricter, never looser.</p>
                 return err("not found", 404)
             events = svc.get_audit(intent_id)
         return {"chain_valid": svc.audit.verify(), "head": svc.audit.head(), "events": jsonable_encoder(events)}
+
+    @app.get("/admin/whoami")
+    def whoami(request: Request):
+        """What this server sees for the caller, so the proxy hop count can be verified from a real request."""
+        supplied = request.headers.get("x-admin-key")
+        if not (admin_key and supplied and hmac.compare_digest(admin_key.encode(), supplied.encode("utf-8", "replace"))):
+            return err("admin key required", 403)
+        peer = request.client.host if request.client else None
+        return {"socket_peer": peer, "x_forwarded_for": request.headers.get("x-forwarded-for"),
+                "trusted_hops": trusted_proxy_hops, "resolved_client": client_ip(request.headers, peer, trusted_proxy_hops)}
+
+    @app.post("/admin/payments/{intent_id}/resolve")
+    async def resolve_payment(intent_id: str, request: Request):
+        """Reconcile a PAYMENT_UNKNOWN or PAYMENT_MISMATCH after checking PayPal's own records. Admin key only."""
+        supplied = request.headers.get("x-admin-key")
+        if not (admin_key and supplied and hmac.compare_digest(admin_key.encode(), supplied.encode("utf-8", "replace"))):
+            return err("admin key required", 403)
+        body = await json_obj(request)
+        if workspaces is not None:
+            owner = workspaces.find_intent(intent_id)
+            if owner is None:
+                return err("not found", 404)
+            current_ws.set(owner)
+        try:
+            out = svc.resolve_payment(intent_id, body.get("outcome"), body.get("evidence"), "admin",
+                                      body.get("order_id"), body.get("capture_id"))
+        except ApprovalError as exc:
+            return err(str(exc), 404 if str(exc) == "NO_SUCH_INTENT" else 409 if str(exc) == "CANNOT_RECONCILE" else 422)
+        return jsonable_encoder(out)
 
     # ── Human decision endpoints ───────────────────────────────────────────
     @app.post("/v1/approvals/{intent_id}")
@@ -1972,7 +2006,7 @@ document.addEventListener('DOMContentLoaded',()=>{{
                         "APPROVAL_REFUSED_POLICY_CHANGED","APPROVAL_REFUSED_FACTS_CHANGED")]
             if t == "payments":
                 return [e for e in events if e["event"] in ("PAYMENT_CAPTURED","PAYMENT_FAILED",
-                        "PAYMENT_MISMATCH","APPROVED","DECLINED")]
+                        "PAYMENT_MISMATCH","PAYMENT_UNKNOWN","PAYMENT_RESOLVED","APPROVED","DECLINED")]
             return events
 
         filtered = event_filter(all_events, tab)

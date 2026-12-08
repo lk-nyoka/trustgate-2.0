@@ -43,9 +43,11 @@ def build():
     admin_key = os.getenv("ADMIN_KEY") or None
     cookie_secure = prod or os.getenv("COOKIE_SECURE") == "1"
     csrf_secret = os.getenv("CSRF_SECRET") or secrets.token_urlsafe(32)
+    from .hardening import DEFAULT_PROXY_HOPS_PRODUCTION
+    proxy_hops = int(os.getenv("TRUSTED_PROXY_HOPS") or (DEFAULT_PROXY_HOPS_PRODUCTION if prod else 0))
     hardening = {"api_limit": int(os.getenv("RATE_LIMIT_PER_MIN", "120")),
                  "login_limit": int(os.getenv("LOGIN_LIMIT_PER_MIN", "10")),
-                 "trust_proxy": os.getenv("TRUST_PROXY") == "1" or prod, "hsts": cookie_secure}
+                 "trusted_hops": proxy_hops, "hsts": cookie_secure}
     repo_url = os.getenv("REPO_URL")
 
     model_client = None
@@ -109,7 +111,7 @@ def build():
             paypal_mode="fake",
             workspaces=workspaces,
             policy_drafter=drafter,
-            trusted_proxy_hops=int(os.getenv("TRUSTED_PROXY_HOPS", "0") or 0),
+            trusted_proxy_hops=proxy_hops,
             hardening=hardening, playground=make_playground(FakePayPal()), repo_url=repo_url,
         )
         print(f"\n{'='*56}")

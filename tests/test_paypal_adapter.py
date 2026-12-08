@@ -147,3 +147,32 @@ def test_inspect_order_reports_what_paypal_has_on_record_without_secrets():
     assert info["order_status"] == "COMPLETED" and info["capture_status"] == "COMPLETED"
     assert (info["amount"], info["currency"], info["capture_id"]) == ("180.00", "USD", "CAP1")
     assert "VAULT_TOKEN_1" not in str(info)
+
+
+# ── outcome classification: only a definitive refusal may free the budget ────────────────────────────
+
+def test_definitive_create_refusal_is_declined_and_ambiguous_outcomes_are_unknown():
+    from trustgate.payment_errors import PaymentDeclined, PaymentOutcomeUnknown
+    for status in (400, 401, 403, 404, 422):
+        with pytest.raises(PaymentDeclined):
+            adapter(FakeSession([Resp(status)])).charge(SPEC, "k")
+    for status in (408, 409, 425, 429):                       # says nothing about whether money moved
+        with pytest.raises(PaymentOutcomeUnknown):
+            adapter(FakeSession([Resp(status)])).charge(SPEC, "k")
+    with pytest.raises(PaymentOutcomeUnknown):                 # 5xx until retries run out
+        adapter(FakeSession([Resp(503)] * 3)).charge(SPEC, "k")
+    with pytest.raises(PaymentOutcomeUnknown):                 # created but not completed
+        adapter(FakeSession([Resp(201, order(status="PAYER_ACTION_REQUIRED"))])).charge(SPEC, "k")
+    with pytest.raises(PaymentOutcomeUnknown):                 # read-back disagrees about the reference
+        adapter(FakeSession([Resp(201, order())], Resp(200, order(ref="other")))).charge(SPEC, "k")
+
+
+def test_network_error_is_unknown_not_failed():
+    import requests
+    from trustgate.payment_errors import PaymentOutcomeUnknown
+
+    class Boom(FakeSession):
+        def request(self, method, url, **kw):
+            raise requests.ConnectionError("reset")
+    with pytest.raises(PaymentOutcomeUnknown):
+        adapter(Boom([])).charge(SPEC, "k")

@@ -18,11 +18,11 @@ import requests
 
 from .service import PaymentResult
 
+from .payment_errors import PaymentDeclined, PaymentError, PaymentOutcomeUnknown  # noqa: F401 (PaymentError re-exported)
+
 SANDBOX_URL = "https://api-m.sandbox.paypal.com"
 
 
-class PaymentError(Exception):
-    pass
 
 
 class PayPalAdapter:
@@ -53,7 +53,7 @@ class PayPalAdapter:
                                auth=(self._client_id, self._client_secret),
                                data={"grant_type": "client_credentials"}, timeout=30)
         if not resp.ok:
-            raise PaymentError(f"PayPal auth failed: HTTP {resp.status_code}")
+            raise PaymentDeclined(f"PayPal auth failed: HTTP {resp.status_code}")   # nothing was sent
         data = resp.json()
         self._access = data["access_token"]
         self._access_expiry = time.time() + float(data.get("expires_in", 300))
@@ -76,11 +76,15 @@ class PayPalAdapter:
             else:
                 if resp.status_code < 500:
                     if not resp.ok:
-                        raise PaymentError(f"PayPal HTTP {resp.status_code}: {resp.text[:300]}")
+                        # A definitive refusal of the CREATE call means no money moved. Anything else (a read-back
+                        # error, 408/409/425/429) says nothing about whether the charge happened.
+                        if method == "POST" and resp.status_code in (400, 401, 403, 404, 422):
+                            raise PaymentDeclined(f"PayPal HTTP {resp.status_code}: {resp.text[:300]}")
+                        raise PaymentOutcomeUnknown(f"PayPal HTTP {resp.status_code}: {resp.text[:300]}")
                     return resp.json()
                 last = f"HTTP {resp.status_code}"
             self._sleep(0.5 * (attempt + 1))
-        raise PaymentError(f"PayPal unavailable after retries ({last})")
+        raise PaymentOutcomeUnknown(f"PayPal unavailable after retries ({last})")
 
     def charge(self, spec, idempotency_key):
         body = {
@@ -94,17 +98,17 @@ class PayPalAdapter:
         }
         order = self._request("POST", "/v2/checkout/orders", body, request_id=idempotency_key)
         if order.get("status") != "COMPLETED":
-            raise PaymentError(f"order {order.get('id')} not completed: {order.get('status')}")
+            raise PaymentOutcomeUnknown(f"order {order.get('id')} not completed: {order.get('status')}")
         verified = self._request("GET", f"/v2/checkout/orders/{order['id']}")
         return self._to_result(verified, spec)
 
     def _to_result(self, order, spec):
         unit = order["purchase_units"][0]
         if unit.get("reference_id") != spec["reference_id"]:
-            raise PaymentError("order reference_id does not match the intent")
+            raise PaymentOutcomeUnknown("order reference_id does not match the intent")
         captures = unit.get("payments", {}).get("captures", [])
         if len(captures) != 1 or captures[0].get("status") != "COMPLETED":
-            raise PaymentError("expected exactly one COMPLETED capture")
+            raise PaymentOutcomeUnknown("expected exactly one COMPLETED capture")
         cap = captures[0]
         payee = cap.get("custom_id") or unit.get("custom_id")
         merchant_id = unit.get("payee", {}).get("merchant_id")

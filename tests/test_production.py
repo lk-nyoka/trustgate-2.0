@@ -95,3 +95,42 @@ def test_every_reason_code_has_plain_english():
     codes = set(re.findall(r'"((?:EXCEEDS|UNKNOWN|NOT|MERCHANT|CATEGORY|CURRENCY|POLICY|PAYEE|SOURCE|INVALID|TRUSTED|AMOUNT|WITHIN)_[A-Z_]+)"', src))
     codes -= {"NOT_APPLICABLE", "NOT_REQUIRED", "UNKNOWN_INTENT", "PAYEE_DIFFERS_FROM_PAGE", "POLICY_CONFIRMED", "POLICY_REVOKED", "POLICY_REPLACED", "POLICY_DRAFTED", "POLICY_ACTIVATED_FROM_DRAFT", "POLICY_RESUMED"}  # last ones: scanner flag (shown as CONTEXT_*) and event names
     assert codes - set(REASON_TEXT) == set(), codes - set(REASON_TEXT)
+
+
+def test_spoofed_leftmost_forwarded_for_cannot_dodge_the_limit_behind_a_proxy():
+    """One trusted hop: the proxy appends the real peer on the RIGHT. An attacker's own left-hand entries are ignored."""
+    c = client(Env(), api_limit=1, trust_proxy=True)
+    assert c.get("/v1/intents/x", headers={"x-forwarded-for": "6.6.6.6, 9.9.9.9"}).status_code != 429
+    assert c.get("/v1/intents/x", headers={"x-forwarded-for": "7.7.7.7, 9.9.9.9"}).status_code == 429   # same real client
+    assert c.get("/v1/intents/x", headers={"x-forwarded-for": "7.7.7.7, 8.8.8.8"}).status_code != 429   # a different real client
+
+
+def test_rate_limiter_forgets_idle_clients():
+    from trustgate.hardening import RateLimiter
+    from trustgate.workspaces import _SlidingWindow
+    t = [0.0]
+    rl = RateLimiter(5, window_s=60, clock=lambda: t[0])
+    for i in range(1500):
+        rl.allow(f"client-{i}")
+    t[0] = 61
+    rl.allow("fresh")
+    assert len(rl._hits) <= 2, len(rl._hits)
+    sw = _SlidingWindow(5, 60, lambda: t[0])
+    t[0] = 0
+    for i in range(1500):
+        sw.allow(f"c{i}")
+    t[0] = 61
+    sw.allow("fresh")
+    assert len(sw._hits) <= 2, len(sw._hits)
+
+
+def test_whoami_and_payment_resolution_are_admin_only_and_healthz_names_the_commit(monkeypatch):
+    monkeypatch.setenv("GIT_COMMIT", "abcdef1234567890")
+    app = create_app(Env().svc, {"demo": ("user_1", "pw")}, csrf_secret="s", admin_key="k" * 24)
+    c = TestClient(app)
+    assert c.get("/healthz").json()["commit"] == "abcdef123456"
+    assert c.get("/admin/whoami").status_code == 403
+    assert c.get("/admin/whoami", headers={"x-admin-key": "k" * 24}).json()["resolved_client"]
+    assert c.post("/admin/payments/x/resolve", json={}).status_code == 403
+    assert c.post("/admin/payments/nope/resolve", json={"outcome": "FAILED", "evidence": "long enough evidence"},
+                  headers={"x-admin-key": "k" * 24}).status_code == 404

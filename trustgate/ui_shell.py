@@ -271,6 +271,8 @@ EVENT_LABELS = {
     "PAYMENT_CAPTURED":                ("Payment captured by the payment adapter",   "ok"),
     "PAYMENT_FAILED":                  ("Payment adapter failed",                    "bad"),
     "PAYMENT_MISMATCH":                ("PayPal returned mismatched data",           "bad"),
+    "PAYMENT_UNKNOWN":                 ("Payment outcome unknown — amount stays reserved", "warn"),
+    "PAYMENT_RESOLVED":                ("Payment reconciled by an administrator",    "ok"),
     "APPROVAL_EXPIRED":                ("Approval window expired",                   "bad"),
     "APPROVAL_REFUSED_POLICY_CHANGED": ("Approval refused — policy changed",         "bad"),
     "APPROVAL_REFUSED_FACTS_CHANGED":  ("Approval refused — facts changed",          "bad"),

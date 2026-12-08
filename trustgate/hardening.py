@@ -1,4 +1,5 @@
 """Production middleware: per-client rate limiting, security headers, structured request logs."""
+import ipaddress
 import json
 import logging
 import threading
@@ -30,10 +31,19 @@ class RateLimiter:
         self.limit, self.window, self.clock = limit, window_s, clock
         self._hits = defaultdict(deque)
         self._lock = threading.Lock()
+        self._last_prune = clock()
+
+    def _prune(self, now):
+        """Forget clients whose newest request is older than the window, so one-off visitors cannot pile up."""
+        for k in [k for k, q in self._hits.items() if not q or now - q[-1] > self.window]:
+            del self._hits[k]
+        self._last_prune = now
 
     def allow(self, key):
         now = self.clock()
         with self._lock:
+            if len(self._hits) > 1000 or now - self._last_prune > self.window:
+                self._prune(now)
             q = self._hits[key]
             while q and now - q[0] > self.window:
                 q.popleft()
@@ -43,24 +53,41 @@ class RateLimiter:
             return True, 0
 
 
-def client_ip(request, trust_proxy):
-    if trust_proxy:  # behind Render/other proxy: the left-most X-Forwarded-For is the client
-        fwd = request.headers.get("x-forwarded-for")
-        if fwd:
-            return fwd.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+def client_ip(headers, peer, trusted_hops=0):
+    """Best-effort client address for rate limiting.
+
+    Never trusts a client-supplied X-Forwarded-For: with trusted_hops == 0 (default) only the socket
+    peer is used. With N trusted proxies in front, each appends the address it saw, so the real client
+    is the Nth entry FROM THE RIGHT; anything an attacker injects sits to the left and is ignored.
+    Malformed values, or a header shorter than the trusted hop count, fall back to the socket peer."""
+    peer = peer or "anon"
+    if trusted_hops < 1:
+        return peer
+    entries = [e.strip() for e in (headers.get("x-forwarded-for") or "").split(",") if e.strip()]
+    if len(entries) < trusted_hops:
+        return peer
+    candidate = entries[-trusted_hops]
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return peer
+
+
+DEFAULT_PROXY_HOPS_PRODUCTION = 1   # Render's edge appends one entry; verify with /admin/whoami
 
 
 class Hardening(BaseHTTPMiddleware):
-    def __init__(self, app, api_limit=120, login_limit=10, trust_proxy=False, hsts=False):
+    def __init__(self, app, api_limit=120, login_limit=10, trust_proxy=False, hsts=False, trusted_hops=None):
         super().__init__(app)
         self.api = RateLimiter(api_limit)
         self.login = RateLimiter(login_limit)  # brute-force guard for the password form
         self.trust_proxy, self.hsts = trust_proxy, hsts
+        # one rule for every limiter: the Nth entry from the right of X-Forwarded-For, never the left-most (client-supplied)
+        self.hops = trusted_hops if trusted_hops is not None else (1 if trust_proxy else 0)
 
     async def dispatch(self, request, call_next):
         rid = uuid.uuid4().hex[:12]
-        ip = client_ip(request, self.trust_proxy)
+        ip = client_ip(request.headers, request.client.host if request.client else None, self.hops)
         path = request.url.path
         started = time.perf_counter()
         limiter = self.login if (path == "/login" and request.method == "POST") else self.api

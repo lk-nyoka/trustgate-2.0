@@ -10,18 +10,28 @@ from .service import PaymentResult
 
 
 class FakePayPal:
-    def __init__(self, tamper_amount=None, fail=False):
+    def __init__(self, tamper_amount=None, fail=False, capture_then_timeout=False, declined=False):
         self.calls = []
         self._ids = itertools.count(1)
         self.tamper_amount = tamper_amount
         self.fail = fail
+        self.capture_then_timeout = capture_then_timeout   # PayPal captures, then the response is lost
+        self.declined = declined                           # PayPal refuses the create call outright
+        self.captured_at_provider = []
         self._seen = {}
 
     def charge(self, spec, idempotency_key):
         if idempotency_key in self._seen:
             return self._seen[idempotency_key]
+        if self.declined:
+            from .payment_errors import PaymentDeclined
+            raise PaymentDeclined("simulated PayPal HTTP 422")
         if self.fail:
             raise RuntimeError("simulated PayPal outage")
+        if self.capture_then_timeout:
+            from .payment_errors import PaymentOutcomeUnknown
+            self.captured_at_provider.append(spec)         # the money DID move
+            raise PaymentOutcomeUnknown("simulated timeout after capture")
         self.calls.append(spec)
         amount = Decimal(self.tamper_amount) if self.tamper_amount else Decimal(spec["amount"])
         result = PaymentResult("COMPLETED", f"FAKE-ORDER-{next(self._ids)}", amount,

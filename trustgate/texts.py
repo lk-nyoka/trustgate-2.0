@@ -47,6 +47,8 @@ EVENT_TEXT = {
     "APPROVAL_REFUSED_FACTS_CHANGED": "Approval refused: trusted facts changed since evaluation",
     "PAYMENT_CAPTURED": "PayPal order created and captured; amount, currency and payee verified",
     "PAYMENT_FAILED": "Payment attempt failed",
+    "PAYMENT_UNKNOWN": "Payment outcome unknown: the amount stays reserved until it is reconciled with PayPal",
+    "PAYMENT_RESOLVED": "Payment reconciled by an administrator",
     "PAYMENT_MISMATCH": "PayPal result did not match the evaluated facts; not marked captured",
     "POLICY_CONFIRMED": "Spending policy confirmed by the user",
     "POLICY_REVOKED": "Spending policy revoked by the user",

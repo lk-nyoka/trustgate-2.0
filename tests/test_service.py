@@ -69,9 +69,16 @@ def test_payment_mismatch_is_not_marked_captured():
     assert e.propose("cpt-jnb-economy-180")["state"] == "PAYMENT_MISMATCH"
 
 
-def test_payment_adapter_failure_is_recorded():
-    e = Env(payments=FakePayPal(fail=True))
+def test_definitive_refusal_is_a_failure_and_frees_the_budget():
+    e = Env(payments=FakePayPal(declined=True))
     assert e.propose("cpt-jnb-economy-180")["state"] == "PAYMENT_FAILED"
+    assert e.svc._captured(e.policy.policy_id) == 0
+
+
+def test_unclassified_adapter_error_fails_closed_as_unknown_and_keeps_the_money_reserved():
+    e = Env(payments=FakePayPal(fail=True))
+    assert e.propose("cpt-jnb-economy-180")["state"] == "PAYMENT_UNKNOWN"
+    assert e.svc._captured(e.policy.policy_id) == 180
 
 
 def test_order_spec_is_built_from_trusted_facts(env):
@@ -155,3 +162,55 @@ def test_audit_head_detects_truncation_and_tampering(env):
     assert env.svc.audit.verify(expected_head=later) is False
     env.svc.audit.events[0]["data"] = {"edited": True}
     assert env.svc.audit.verify() is False
+
+
+def test_capture_then_timeout_is_unknown_stays_reserved_and_cannot_be_spent_twice():
+    """The reviewer's scenario: PayPal captured, the response was lost. The money must not become free budget."""
+    e = Env(payments=FakePayPal(capture_then_timeout=True))
+    r = e.propose("cpt-jnb-flex-320", rid="lost-1")
+    assert r["state"] == "HELD_FOR_APPROVAL"
+    r = e.svc.approve(e.user1, r["intent_id"])
+    assert r["state"] == "PAYMENT_UNKNOWN"
+    assert len(e.payments.captured_at_provider) == 1          # the provider really took the money
+    assert e.svc._captured(e.policy.policy_id) == 320         # and it still counts as spent
+    # the same request id is the same intent: no second charge attempt
+    again = e.propose("cpt-jnb-flex-320", rid="lost-1")
+    assert again["intent_id"] == r["intent_id"] and len(e.payments.captured_at_provider) == 1
+    # an approved intent in PAYMENT_UNKNOWN cannot be approved or paid again
+    with pytest.raises(ApprovalError):
+        e.svc.approve(e.user1, r["intent_id"])
+
+
+def test_unknown_payments_exhaust_the_budget_so_later_purchases_are_held_or_blocked():
+    e = Env(payments=FakePayPal(capture_then_timeout=True))
+    for i in range(3):                                       # three unknowns at $320 = $960 of the $1,000 budget
+        r = e.propose("cpt-jnb-flex-320", rid=f"u{i}")
+        e.svc.approve(e.user1, r["intent_id"])
+    nxt = e.propose("cpt-jnb-flex-320", rid="u3")
+    assert nxt["decision"] == "BLOCK" and "EXCEEDS_TOTAL_BUDGET" in nxt["reason_codes"]
+
+
+def test_mismatch_stays_spent_and_reconciliation_is_audited_and_evidence_gated():
+    e = Env(payments=FakePayPal(capture_then_timeout=True))
+    r = e.propose("cpt-jnb-flex-320", rid="rec-1")
+    r = e.svc.approve(e.user1, r["intent_id"])
+    iid = r["intent_id"]
+    for bad in (dict(outcome="CAPTURED", evidence="short"), dict(outcome="CAPTURED", evidence="PayPal dashboard shows the capture"),
+                dict(outcome="MAYBE", evidence="PayPal dashboard shows nothing")):
+        with pytest.raises(ApprovalError):
+            e.svc.resolve_payment(iid, **bad)               # no order/capture id, or a bad outcome
+    out = e.svc.resolve_payment(iid, "FAILED", "PayPal activity shows no capture for this order", "admin")
+    assert out["state"] == "PAYMENT_FAILED" and e.svc._captured(e.policy.policy_id) == 0
+    assert any(ev["event"] == "PAYMENT_RESOLVED" for ev in e.svc.get_audit(iid))
+    with pytest.raises(ApprovalError):
+        e.svc.resolve_payment(iid, "FAILED", "second attempt must not be possible")
+    # a captured resolution keeps the money spent
+    r2 = e.svc.approve(e.user1, e.propose("cpt-jnb-flex-320", rid="rec-2")["intent_id"])
+    e.svc.resolve_payment(r2["intent_id"], "CAPTURED", "PayPal activity shows capture CAP-1", "admin", "ORD-1", "CAP-1")
+    assert e.svc._captured(e.policy.policy_id) == 320
+
+
+def test_tampered_amount_counts_as_spent_until_reconciled():
+    e = Env(payments=FakePayPal(tamper_amount="999.00"))
+    assert e.propose("cpt-jnb-economy-180")["state"] == "PAYMENT_MISMATCH"
+    assert e.svc._captured(e.policy.policy_id) == 180

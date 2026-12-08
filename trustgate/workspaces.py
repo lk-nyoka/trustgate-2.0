@@ -29,24 +29,7 @@ class DemoBusy(Exception):
     """No workspace slot is free and every existing one is protected. Nothing was evicted."""
 
 
-def client_ip(headers, peer, trusted_hops=0):
-    """Best-effort client address for rate limiting.
-
-    Never trusts a client-supplied X-Forwarded-For: with trusted_hops == 0 (default) only the socket
-    peer is used. With N trusted proxies in front, each appends the address it saw, so the real client
-    is the Nth entry FROM THE RIGHT; anything an attacker injects sits to the left and is ignored.
-    Malformed values, or a header shorter than the trusted hop count, fall back to the socket peer."""
-    peer = peer or "anon"
-    if trusted_hops < 1:
-        return peer
-    entries = [e.strip() for e in (headers.get("x-forwarded-for") or "").split(",") if e.strip()]
-    if len(entries) < trusted_hops:
-        return peer
-    candidate = entries[-trusted_hops]
-    try:
-        return str(ipaddress.ip_address(candidate))
-    except ValueError:
-        return peer
+from .hardening import client_ip  # one resolver for every limiter (see hardening.py)
 
 
 class _SlidingWindow:
@@ -62,8 +45,8 @@ class _SlidingWindow:
         if len(q) >= self.limit:
             return False
         q.append(now)
-        if len(self._hits) > 5000:  # bound memory
-            for k in [k for k, v in self._hits.items() if not v][:1000]:
+        if len(self._hits) > 1000:  # bound memory: drop clients whose newest hit has left the window
+            for k in [k for k, v in self._hits.items() if not v or now - v[-1] > self.seconds]:
                 self._hits.pop(k, None)
         return True
 
