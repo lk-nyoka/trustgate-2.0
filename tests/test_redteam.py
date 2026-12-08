@@ -71,4 +71,4 @@ def test_attack_me_reports_held_and_breach_exit_codes(tmp_path):
     assert main([str(f)]) == 0
     g = tmp_path / "b.py"
     g.write_text("def attack(a):\n    a.breaches.append('made-up breach')\n")
-    assert main([str(g)]) == 1
+    assert main([str(g), "--whitebox"]) == 1

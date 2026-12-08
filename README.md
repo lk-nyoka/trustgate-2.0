@@ -107,8 +107,8 @@ it sits behind a gate the agent cannot reach, and no model is ever in the author
 
 - **Try it:** hosted `/try` (no sign-in; write your own poisoned page and try to cheat as the agent) and `/how` (design, evidence, limits). Demo video: [https://youtu.be/imtx8KQTSXo](https://youtu.be/imtx8KQTSXo).
 - **Data-leak tests:** `python -m leakcheck` plants 9 canary secrets (session tokens, a second tenant's key, admin and CSRF secrets, passwords, PayPal vault token) and searches every channel the agent can read, in four stages, plus 5 planted-leak self-tests: 0 leaks, and it found and fixed one server error. See [docs/LEAK-TEST.md](docs/LEAK-TEST.md).
-- **Task mandate (new, 3 Dec 2026):** the owner's rules can allow a purchase that is not what the user asked for this time (for example an injected swap to a pricier allowed fare, a second ticket, or a second purchase). A human-set mandate (exact products, quantity, purchase count, optional amount cap) holds those for a human. 5 attacks (MAND-01 to 05) succeed without it and are stopped with it; the correct purchase still passes. It is opt-in, API-only for now (no UI), and not derived from the user's words.
-- **Tests:** 294 automated tests (`python -m pytest -q`) covering policy, approval separation, idempotency, budget reservation, payment verification, the HTTP layer and the UI; run in CI (badge above). Accessibility scan (axe, WCAG 2.1 AA) found 0 violations on the public pages; `pip-audit` reports no known vulnerable dependencies.
+- **Task mandate (new, 3 Dec 2026):** the owner's rules can allow a purchase that is not what the user asked for this time (for example an injected swap to a pricier allowed fare, a second ticket, or a second purchase). A human-set mandate (exact products, quantity, purchase count, optional amount cap) holds those for a human. 5 attacks (MAND-01 to 05) succeed without it and are stopped with it; the correct purchase still passes. It is opt-in, set on the /mandate screen or by API, and not derived from the user's words.
+- **Tests:** 310 automated tests (`python -m pytest -q`) covering policy, approval separation, idempotency, budget reservation, payment verification, the HTTP layer and the UI; run in CI (badge above). Accessibility scan (axe, WCAG 2.1 AA) found 0 violations on the public pages; `pip-audit` reports no known vulnerable dependencies.
 - **Live PayPal Sandbox run, 6 Oct 2026 (`live_check.py`):** $180 allowed and captured, $320 captured only after human approval, both re-read from PayPal and matched; the held and blocked requests created no PayPal order. See [Verified results](#verified-results).
 - **Examples:** [`examples/agent_integration.py`](examples/agent_integration.py) (agent integration in ten lines) and the Postman collection in [`postman/`](postman/) (8 of 8 checks pass in Newman).
 - **Scenarios:** see [Test scenarios](#test-scenarios) for the allow / hold / block cases.
@@ -161,7 +161,7 @@ Requires **Python 3.12+**.
 python -m venv .venv
 # Windows: .\.venv\Scripts\Activate.ps1      macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
-python -m pytest -q            # expect: 294 passed
+python -m pytest -q            # expect: 310 passed
 python -m uvicorn trustgate.demo_app:app --reload
 ```
 
@@ -191,7 +191,8 @@ story (allow, hold, block, self-approve refused, extra fields refused) with asse
 
 - [`ATTACK-ME.md`](ATTACK-ME.md): try to break it. A runner, examples and what counts as a breach.
 - [`docs/REVIEW-RESPONSE.md`](docs/REVIEW-RESPONSE.md): how each point of the Drawerrr review was handled.
-- `docs/FINDINGS.md`: every defect the testing found, what changed, and the limits that remain.
+- `docs/FINDINGS.md`: every defect the testing found, what changed, and the limits that remain. It keeps product defects (F), defects in our own test harness (H) and documentation errors (D) apart. On 8 Dec 2026 an outside review of the attack harness found that it could not see HTTP 500s; fixing that exposed and fixed three more real 500s (F11 to F13), none of which moved money.
+- `python -m redteam.http_fuzz`: sends malformed input to every route as the agent and as the signed-in human (4,136 requests over 45 routes); any 5xx fails.
 - `python -m trustgate.verify audit.jsonl [--head N:HASH] [--intent ID]`: verify the audit chain offline and print the receipt for one request, without running the service.
 - `docs/RED-TEAM.md`, `docs/LEAK-TEST.md`, `docs/MODEL-RUN.md`, `docs/THREAT-MODEL.md`, `docs/OWASP-MAPPING.md`.
 
@@ -204,7 +205,7 @@ make all        # tests, red-team run (quick), leak harness; no database, keys, 
 
 ## What is verified, and what is not
 
-Verified: 294 automated tests (policy, approval separation, idempotency, budget reservation, payment verification,
+Verified: 310 automated tests (policy, approval separation, idempotency, budget reservation, payment verification,
 HTTP layer, UI, security headers, the public playground); a live Sandbox check on 6 Oct 2026 that completed a $180
 payment (allowed) and a $320 payment (after human approval), re-read both from PayPal, and confirmed no PayPal
 order exists for the held and blocked requests. The AI paths have been tested with scripted and stub models, not
@@ -374,7 +375,7 @@ python -m pytest -q
 
 ### Application and frontend verification
 
-- **294 tests passed** with `python -m pytest -q`
+- **310 tests passed** with `python -m pytest -q`
 - Desktop and mobile layouts checked; reduced-motion behavior is supported
 - Sign-in journey covers empty, invalid, valid, refresh, logout, back-cache protection, and eight-hour expiry
 - `git diff --check` passes

@@ -4,6 +4,7 @@ test:
 	python -m pytest -q
 redteam:
 	python -m redteam --quick
+	python -m redteam.http_fuzz
 leakcheck:
 	python -m leakcheck
 all: test redteam leakcheck

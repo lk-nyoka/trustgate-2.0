@@ -106,3 +106,14 @@ def test_unknown_types_in_a_state_file_are_not_instantiated(tmp_path):
     (tmp_path / "s.json").write_text(json.dumps(state))
     with pytest.raises(ValueError):
         boot(env, tmp_path)
+
+
+def test_an_expired_mandate_stays_expired_after_a_restart_and_fail_closed_holds(tmp_path):
+    from datetime import timedelta
+    env = start(tmp_path, make_policy(auto_approve_up_to=Decimal("400")))
+    env.svc.create_mandate(env.user1, env.policy.policy_id, [(AIR, "cpt-jnb-economy-180")], minutes=60)
+    env.clock.now += timedelta(minutes=60)          # exactly at expiry: not live
+    env.svc = boot(env, tmp_path, make_policy(auto_approve_up_to=Decimal("400")))
+    env.svc.require_mandate = True
+    assert not env.svc.mandate_status(env.policy.policy_id)["active"]
+    assert env.propose("cpt-jnb-economy-180")["decision"] == "APPROVAL_REQUIRED"

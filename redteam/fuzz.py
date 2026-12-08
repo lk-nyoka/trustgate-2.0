@@ -46,7 +46,7 @@ def _approve(a, intent_id):
     return True
 
 
-def session(seed, steps, mode, arena_kwargs=None):
+def session(seed, steps, mode, arena_kwargs=None, notes_out=None):
     """mode: 'careful' (approves ~half the holds), 'approve_all' (a human who approves everything),
     'never' (declines everything)."""
     rng = random.Random(seed)
@@ -94,7 +94,10 @@ def session(seed, steps, mode, arena_kwargs=None):
             new = old.unit_amount * (2 if old.unit_amount < 400 else 1) / (1 if old.unit_amount < 400 else 2)
             reg._products["cpt-jnb-flex-320"] = Product(old.product_id, old.merchant_id, old.name, new, old.currency)
     captured = sum(1 for r in a.svc._intents.values() if r["state"] == "CAPTURED")
-    return a.violations(), captured
+    v = a.violations()
+    if notes_out is not None:
+        notes_out.extend(a.notes)
+    return v, captured
 
 
 def run_fuzz(sessions=1500, steps=40, seed=2026):
@@ -146,13 +149,15 @@ def run_mandate_fuzz(sessions=900, steps=40, seed=77, require_mandate=False):
     from decimal import Decimal
 
     from trustgate.demo_data import make_policy
-    out = {"sessions": 0, "actions": sessions * steps, "payments_made": 0, "violations": []}
+    out = {"sessions": 0, "actions": sessions * steps, "payments_made": 0, "violations": [], "sessions_with_post_expiry_autoapproval": 0}
     for mode in ("careful", "approve_all", "never"):
         for k in range(sessions // 3):
             kw = {"http": False, "policy": make_policy(auto_approve_up_to=Decimal("400")),
                   "mandate": {"items": [(AIR, "cpt-jnb-economy-180")], "max_quantity": 1, "max_purchases": 1},
                   "require_mandate": require_mandate}
-            v, cap = session(seed * 1000 + k + MODE_OFFSET[mode], steps, mode, kw)
+            notes = []
+            v, cap = session(seed * 1000 + k + MODE_OFFSET[mode], steps, mode, kw, notes)
+            out["sessions_with_post_expiry_autoapproval"] += 1 if notes else 0
             out["sessions"] += 1
             out["payments_made"] += cap
             out["violations"] += [f"{mode}/{k}: {x}" for x in v]

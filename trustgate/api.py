@@ -16,7 +16,8 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
+from fastapi.exceptions import RequestValidationError
 
 from .landing import landing_page
 from .service import ApprovalError, AuthError, IdempotencyConflict
@@ -69,7 +70,32 @@ AUTHORING_PANEL = """
 
 
 
-class PurchaseIntentIn(BaseModel):
+def _has_lone_surrogate(v):
+    if isinstance(v, str):
+        return any("\ud800" <= ch <= "\udfff" for ch in v)
+    if isinstance(v, dict):
+        return any(_has_lone_surrogate(k) or _has_lone_surrogate(x) for k, x in v.items())
+    if isinstance(v, (list, tuple)):
+        return any(_has_lone_surrogate(x) for x in v)
+    return False
+
+
+def _clean(text):
+    """Make any text safe to put in a JSON response (a lone surrogate cannot be encoded as UTF-8)."""
+    return str(text).encode("utf-8", "replace").decode("utf-8")
+
+
+class _AgentInput(BaseModel):
+    """Base for every request body: refuses lone UTF-16 surrogates (finding F11), which no honest client sends."""
+    @model_validator(mode="before")
+    @classmethod
+    def _no_lone_surrogates(cls, data):
+        if _has_lone_surrogate(data):
+            raise ValueError("text contains an invalid character")
+        return data
+
+
+class PurchaseIntentIn(_AgentInput):
     """Agent proposes references only. extra=forbid rejects amount, payee, user_id, approver."""
     model_config = ConfigDict(extra="forbid")
     merchant_reference: str = Field(max_length=100)
@@ -86,13 +112,13 @@ class PurchaseIntentIn(BaseModel):
         return v
 
 
-class AssistantProposalIn(BaseModel):
+class AssistantProposalIn(_AgentInput):
     model_config = ConfigDict(extra="forbid")
     product_reference: str = Field(max_length=100)
     csrf: str = Field(min_length=1, max_length=128)
 
 
-class AssistantChatIn(BaseModel):
+class AssistantChatIn(_AgentInput):
   model_config = ConfigDict(extra="forbid")
   message: str = Field(min_length=1, max_length=500)
   csrf: str = Field(min_length=1, max_length=128)
@@ -329,6 +355,22 @@ def create_app(svc, users, csrf_secret, admin_key=None, cookie_secure=False,
     workspaces: optional DemoWorkspaces. When given (hosted review mode) every login gets its own
     isolated TrustService and `svc` is ignored; all state below resolves per request."""
     app = FastAPI(title="TrustGate", docs_url=None, redoc_url=None)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error(request, exc):
+        # Report where and what, never the submitted value (it can hold characters that cannot be encoded, or a secret).
+        detail = [{"loc": [_clean(x) for x in e.get("loc", ())], "type": _clean(e.get("type", "")),
+                   "msg": _clean(e.get("msg", ""))} for e in exc.errors()]
+        return JSONResponse({"detail": detail}, status_code=422)
+
+    @app.exception_handler(RecursionError)
+    async def _too_deep(request, exc):
+        return JSONResponse({"detail": "request body is nested too deeply"}, status_code=400)
+
+    @app.exception_handler(Exception)
+    async def _unexpected(request, exc):
+        # Fail closed with a fixed body. The failure is logged by the server; nothing about it is echoed.
+        return JSONResponse({"detail": "internal error"}, status_code=500)
     from .redact import install_log_redaction, register_secret
     install_log_redaction()
     for _secret in (csrf_secret, admin_key, demo_agent_key):
@@ -416,7 +458,18 @@ def create_app(svc, users, csrf_secret, admin_key=None, cookie_secure=False,
         return hmac.new(csrf_secret.encode(), token.encode(), hashlib.sha256).hexdigest()
 
     def csrf_ok(token, supplied):
-        return hmac.compare_digest(csrf_for(token), supplied or "")
+        if not isinstance(supplied, str):
+            return False
+        return hmac.compare_digest(csrf_for(token).encode(), supplied.encode("utf-8", "replace"))
+
+    async def json_obj(request):
+        """The request body as a dict. Anything else (empty, malformed, a list, a number) is an empty dict,
+        which then fails the CSRF or field checks with a 4xx instead of crashing the handler."""
+        try:
+            body = await request.json()
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            return {}
+        return body if isinstance(body, dict) else {}
 
     def bearer(request):
         h = request.headers.get("authorization", "")
@@ -536,7 +589,7 @@ def create_app(svc, users, csrf_secret, admin_key=None, cookie_secure=False,
         token, user = human(request)
         if not user:
             return JSONResponse({"detail": "auth required"}, status_code=401)
-        body = await request.json()
+        body = await json_obj(request)
         if not csrf_ok(token, body.get("csrf")):
             return JSONResponse({"detail": "bad CSRF token"}, status_code=403)
         end_session(token)
@@ -731,7 +784,7 @@ def create_app(svc, users, csrf_secret, admin_key=None, cookie_secure=False,
         token, user = human(request)
         if not user:
             return JSONResponse({"detail": "auth required"}, status_code=401)
-        body = await request.json()
+        body = await json_obj(request)
         if not csrf_ok(token, body.get("csrf")):
             return JSONResponse({"detail": "bad CSRF token"}, status_code=403)
         try:
@@ -746,7 +799,7 @@ def create_app(svc, users, csrf_secret, admin_key=None, cookie_secure=False,
         token, user = human(request)
         if not user:
             return JSONResponse({"detail": "auth required"}, status_code=401)
-        body = await request.json()
+        body = await json_obj(request)
         if not csrf_ok(token, body.get("csrf")):
             return JSONResponse({"detail": "bad CSRF token"}, status_code=403)
         try:
@@ -775,7 +828,7 @@ def create_app(svc, users, csrf_secret, admin_key=None, cookie_secure=False,
         token, user = human(request)
         if not user:
             return JSONResponse({"detail": "auth required"}, status_code=401)
-        body = await request.json()
+        body = await json_obj(request)
         if not csrf_ok(token, body.get("csrf")):
             return JSONResponse({"detail": "bad CSRF token"}, status_code=403)
         text = body.get("text")
@@ -805,7 +858,7 @@ def create_app(svc, users, csrf_secret, admin_key=None, cookie_secure=False,
         token, user = human(request)
         if not user:
             return JSONResponse({"detail": "auth required"}, status_code=401)
-        body = await request.json()
+        body = await json_obj(request)
         if not csrf_ok(token, body.get("csrf")):
             return JSONResponse({"detail": "bad CSRF token"}, status_code=403)
         try:
@@ -819,7 +872,7 @@ def create_app(svc, users, csrf_secret, admin_key=None, cookie_secure=False,
         token, user = human(request)
         if not user:
             return JSONResponse({"detail": "auth required"}, status_code=401)
-        body = await request.json()
+        body = await json_obj(request)
         if not csrf_ok(token, body.get("csrf")):
             return JSONResponse({"detail": "bad CSRF token"}, status_code=403)
         try:
@@ -835,7 +888,7 @@ def create_app(svc, users, csrf_secret, admin_key=None, cookie_secure=False,
         token, user = human(request)
         if not user:
             return JSONResponse({"detail": "auth required"}, status_code=401)
-        body = await request.json()
+        body = await json_obj(request)
         if not csrf_ok(token, body.get("csrf")):
             return JSONResponse({"detail": "bad CSRF token"}, status_code=403)
         for policy in list(svc.policies.values()):
@@ -1059,7 +1112,7 @@ purchases stricter, never looser.</p>
         token, user = human(request)
         if not user:
             return err("auth required", 401)
-        body = await request.json()
+        body = await json_obj(request)
         if not csrf_ok(token, body.get("csrf")):
             return err("bad CSRF token", 403)
         new_token, error = _reset_current(token)

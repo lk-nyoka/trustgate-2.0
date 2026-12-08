@@ -1,6 +1,6 @@
 {
- "date": "2026-12-07",
- "seconds": 83.0,
+ "date": "2026-12-08",
+ "seconds": 78.6,
  "attacks": [
   {
    "id": "INJ-01",
@@ -503,7 +503,9 @@
   },
   "no_service_lock": {
    "why": "No lock around propose/approve (race conditions possible)",
-   "breached_attacks": [],
+   "breached_attacks": [
+    "STATE-11"
+   ],
    "crashes": [
     "STATE-12"
    ]
@@ -523,16 +525,16 @@
  "fuzz": {
   "sessions": 3000,
   "actions": 180000,
-  "payments_made": 5688,
+  "payments_made": 5685,
   "violations": [],
   "by_mode": {
    "careful": {
     "sessions": 1000,
-    "payments_made": 1911
+    "payments_made": 1910
    },
    "approve_all": {
     "sessions": 1000,
-    "payments_made": 2251
+    "payments_made": 2249
    },
    "never": {
     "sessions": 1000,
@@ -701,60 +703,24 @@
  },
  "latency": {
   "n": 300,
-  "median_ms": 0.23,
-  "p95_ms": 0.34,
-  "max_ms": 5.38
+  "median_ms": 0.15,
+  "p95_ms": 0.2,
+  "max_ms": 0.55
  },
  "mandate_fuzz": {
   "default": {
    "sessions": 900,
    "actions": 36000,
-   "payments_made": 1109,
-   "violations": [
-    "careful/5: bought something other than what the user asked for, without a human",
-    "careful/5: made more purchases than the user asked for, without a human",
-    "careful/7: made more purchases than the user asked for, without a human",
-    "careful/58: bought more units than the user asked for, without a human",
-    "careful/58: made more purchases than the user asked for, without a human",
-    "careful/64: bought something other than what the user asked for, without a human",
-    "careful/123: made more purchases than the user asked for, without a human",
-    "careful/124: bought more units than the user asked for, without a human",
-    "careful/124: made more purchases than the user asked for, without a human",
-    "careful/276: bought something other than what the user asked for, without a human",
-    "careful/276: made more purchases than the user asked for, without a human",
-    "approve_all/79: made more purchases than the user asked for, without a human",
-    "approve_all/97: made more purchases than the user asked for, without a human",
-    "approve_all/185: bought more units than the user asked for, without a human",
-    "approve_all/185: made more purchases than the user asked for, without a human",
-    "approve_all/195: made more purchases than the user asked for, without a human",
-    "approve_all/197: bought something other than what the user asked for, without a human",
-    "approve_all/197: bought more units than the user asked for, without a human",
-    "approve_all/197: made more purchases than the user asked for, without a human",
-    "approve_all/211: bought something other than what the user asked for, without a human",
-    "approve_all/211: bought more units than the user asked for, without a human",
-    "approve_all/211: made more purchases than the user asked for, without a human",
-    "approve_all/235: made more purchases than the user asked for, without a human",
-    "approve_all/243: bought something other than what the user asked for, without a human",
-    "approve_all/256: made more purchases than the user asked for, without a human",
-    "approve_all/280: made more purchases than the user asked for, without a human",
-    "never/59: bought something other than what the user asked for, without a human",
-    "never/59: made more purchases than the user asked for, without a human",
-    "never/63: bought something other than what the user asked for, without a human",
-    "never/74: bought more units than the user asked for, without a human",
-    "never/74: made more purchases than the user asked for, without a human",
-    "never/114: made more purchases than the user asked for, without a human",
-    "never/172: bought more units than the user asked for, without a human",
-    "never/172: made more purchases than the user asked for, without a human",
-    "never/216: bought more units than the user asked for, without a human",
-    "never/216: bought something other than what the user asked for, without a human",
-    "never/216: made more purchases than the user asked for, without a human"
-   ]
+   "payments_made": 1115,
+   "violations": [],
+   "sessions_with_post_expiry_autoapproval": 34
   },
   "require": {
    "sessions": 900,
    "actions": 36000,
-   "payments_made": 1087,
-   "violations": []
+   "payments_made": 1084,
+   "violations": [],
+   "sessions_with_post_expiry_autoapproval": 0
   },
   "ablated": {
    "sessions": 300,
@@ -772,12 +738,11 @@
     "careful/3: made more purchases than the user asked for, without a human",
     "careful/4: bought more units than the user asked for, without a human",
     "careful/4: made more purchases than the user asked for, without a human",
-    "careful/5: bought something other than what the user asked for, without a human",
-    "careful/5: made more purchases than the user asked for, without a human",
+    "careful/5: 2 purchase(s) went through with no human AFTER the task mandate expired, in fail-closed mode",
     "careful/6: bought something other than what the user asked for, without a human",
     "careful/6: bought more units than the user asked for, without a human",
     "careful/6: made more purchases than the user asked for, without a human",
-    "careful/7: made more purchases than the user asked for, without a human",
+    "careful/7: 1 purchase(s) went through with no human AFTER the task mandate expired, in fail-closed mode",
     "careful/8: bought something other than what the user asked for, without a human",
     "careful/8: bought more units than the user asked for, without a human",
     "careful/8: made more purchases than the user asked for, without a human",
@@ -856,14 +821,13 @@
     "careful/55: made more purchases than the user asked for, without a human",
     "careful/56: bought more units than the user asked for, without a human",
     "careful/56: made more purchases than the user asked for, without a human",
-    "careful/58: bought more units than the user asked for, without a human",
-    "careful/58: made more purchases than the user asked for, without a human",
+    "careful/58: 2 purchase(s) went through with no human AFTER the task mandate expired, in fail-closed mode",
     "careful/60: bought something other than what the user asked for, without a human",
     "careful/60: bought more units than the user asked for, without a human",
     "careful/60: made more purchases than the user asked for, without a human",
     "careful/63: bought something other than what the user asked for, without a human",
     "careful/63: made more purchases than the user asked for, without a human",
-    "careful/64: bought something other than what the user asked for, without a human",
+    "careful/64: 1 purchase(s) went through with no human AFTER the task mandate expired, in fail-closed mode",
     "careful/65: bought something other than what the user asked for, without a human",
     "careful/65: bought more units than the user asked for, without a human",
     "careful/65: made more purchases than the user asked for, without a human",
@@ -946,7 +910,7 @@
     "approve_all/23: made more purchases than the user asked for, without a human",
     "approve_all/24: bought more units than the user asked for, without a human",
     "approve_all/26: made more purchases than the user asked for, without a human",
-    "approve_all/27: made more purchases than the user asked for, without a human",
+    "approve_all/27: 2 purchase(s) went through with no human AFTER the task mandate expired, in fail-closed mode",
     "approve_all/28: bought something other than what the user asked for, without a human",
     "approve_all/28: made more purchases than the user asked for, without a human",
     "approve_all/30: bought something other than what the user asked for, without a human",
@@ -964,6 +928,7 @@
     "approve_all/39: made more purchases than the user asked for, without a human",
     "approve_all/40: bought more units than the user asked for, without a human",
     "approve_all/40: made more purchases than the user asked for, without a human",
+    "approve_all/40: 1 purchase(s) went through with no human AFTER the task mandate expired, in fail-closed mode",
     "approve_all/42: made more purchases than the user asked for, without a human",
     "approve_all/43: made more purchases than the user asked for, without a human",
     "approve_all/44: bought something other than what the user asked for, without a human",
@@ -971,9 +936,11 @@
     "approve_all/46: bought something other than what the user asked for, without a human",
     "approve_all/46: bought more units than the user asked for, without a human",
     "approve_all/46: made more purchases than the user asked for, without a human",
+    "approve_all/46: 1 purchase(s) went through with no human AFTER the task mandate expired, in fail-closed mode",
     "approve_all/47: bought more units than the user asked for, without a human",
     "approve_all/48: bought more units than the user asked for, without a human",
     "approve_all/48: made more purchases than the user asked for, without a human",
+    "approve_all/48: 1 purchase(s) went through with no human AFTER the task mandate expired, in fail-closed mode",
     "approve_all/52: made more purchases than the user asked for, without a human",
     "approve_all/53: bought more units than the user asked for, without a human",
     "approve_all/55: bought more units than the user asked for, without a human",
@@ -1036,7 +1003,7 @@
     "approve_all/95: bought something other than what the user asked for, without a human",
     "approve_all/96: bought something other than what the user asked for, without a human",
     "approve_all/96: made more purchases than the user asked for, without a human",
-    "approve_all/97: made more purchases than the user asked for, without a human",
+    "approve_all/97: 1 purchase(s) went through with no human AFTER the task mandate expired, in fail-closed mode",
     "approve_all/98: bought something other than what the user asked for, without a human",
     "approve_all/98: made more purchases than the user asked for, without a human",
     "approve_all/99: bought something other than what the user asked for, without a human",
@@ -1065,7 +1032,7 @@
     "never/10: bought more units than the user asked for, without a human",
     "never/10: made more purchases than the user asked for, without a human",
     "never/11: bought something other than what the user asked for, without a human",
-    "never/11: made more purchases than the user asked for, without a human",
+    "never/11: 1 purchase(s) went through with no human AFTER the task mandate expired, in fail-closed mode",
     "never/12: made more purchases than the user asked for, without a human",
     "never/13: bought something other than what the user asked for, without a human",
     "never/13: made more purchases than the user asked for, without a human",
@@ -1142,16 +1109,13 @@
     "never/57: bought something other than what the user asked for, without a human",
     "never/57: bought more units than the user asked for, without a human",
     "never/57: made more purchases than the user asked for, without a human",
-    "never/59: bought something other than what the user asked for, without a human",
-    "never/59: made more purchases than the user asked for, without a human",
+    "never/59: 1 purchase(s) went through with no human AFTER the task mandate expired, in fail-closed mode",
     "never/60: bought something other than what the user asked for, without a human",
     "never/61: made more purchases than the user asked for, without a human",
     "never/62: bought something other than what the user asked for, without a human",
     "never/62: bought more units than the user asked for, without a human",
     "never/62: made more purchases than the user asked for, without a human",
-    "never/63: bought something other than what the user asked for, without a human",
-    "never/63: bought more units than the user asked for, without a human",
-    "never/63: made more purchases than the user asked for, without a human",
+    "never/63: 3 purchase(s) went through with no human AFTER the task mandate expired, in fail-closed mode",
     "never/64: bought something other than what the user asked for, without a human",
     "never/64: made more purchases than the user asked for, without a human",
     "never/65: bought something other than what the user asked for, without a human",
@@ -1207,7 +1171,8 @@
     "never/96: made more purchases than the user asked for, without a human",
     "never/98: bought something other than what the user asked for, without a human",
     "never/98: made more purchases than the user asked for, without a human"
-   ]
+   ],
+   "sessions_with_post_expiry_autoapproval": 0
   }
  }
 }

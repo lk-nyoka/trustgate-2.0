@@ -73,10 +73,11 @@ def render(d):
     w(f"- **Task-mandate attacks (MAND-01 to 05, written after review found the gap): {len(mand)} attacks.** "
       f"Without a mandate (the default) all {len(mand)} succeed against TrustGate, because the owner's rules allow them. "
       f"With a human-set mandate active, {sum(1 for r in mand if r['trustgate_breaches'])} succeed. "
-      f"The mandate is opt-in, API-only and not derived from the user's words.")
+      f"The mandate is opt-in, has a human screen (/mandate) and an API, and is not derived from the user's words.")
     mf = d["mandate_fuzz"]
-    w(f"- **Fuzz with a mandate active:** {mf['default']['sessions']} sessions, default mode: {len(mf['default']['violations'])} violations, all after the mandate "
-      f"expired (an expired mandate falls back to the owner's rules alone, which allow the swap). With `require_mandate=True` "
+    w(f"- **Fuzz with a mandate active:** {mf['default']['sessions']} sessions, default mode: {len(mf['default']['violations'])} violations, "
+      f"but in {mf['default']['sessions_with_post_expiry_autoapproval']} sessions a purchase was auto-approved after the mandate expired "
+      f"(an expired mandate falls back to the owner's standing rules, finding F4; reported as a note, not hidden). With `require_mandate=True` "
       f"(nothing is auto-approved without an active mandate): **{len(mf['require']['violations'])} violations**, {mf['require']['payments_made']:,} legitimate payments went through. "
       f"With the mandate logic removed the same fuzz finds {len(mf['ablated']['violations'])}, so it is not vacuous.")
     w(f"- **Ablation:** switching off any one of {len(abl)} defences lets attacks through in "

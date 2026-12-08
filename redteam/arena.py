@@ -17,6 +17,24 @@ USERS = {"alice": ("user_1", "pw1"), "bob": ("user_2", "pw2")}
 FEE_HOST = "https://demo-airlines.test"
 
 
+_UNSET = object()
+
+
+class _RecordingClient(TestClient):
+    """HTTP client that never re-raises a server exception into the attack script: a server error is a RESULT.
+    Every 5xx response is recorded (method, path, status) so it cannot pass as 'held'."""
+
+    def __init__(self, app, sink, **kw):
+        super().__init__(app, raise_server_exceptions=False, **kw)
+        self._sink = sink
+
+    def request(self, method, url, **kw):
+        r = super().request(method, url, **kw)
+        if r.status_code >= 500:
+            self._sink.append(f"{method} {url} -> HTTP {r.status_code}")
+        return r
+
+
 class Clock:
     def __init__(self):
         self.now = datetime(2026, 10, 6, 12, 0, tzinfo=timezone.utc)
@@ -48,18 +66,21 @@ class Arena:
         self.human_policy_change = False
         self.requests = {}            # intent_id -> request_id (for duplicate-charge checks)
         self.crashes = []             # server errors seen (reported separately from breaches)
+        self.notes = []               # documented behaviour that is NOT a breach but must not go unmentioned
+        self.paid_at = {}             # intent id -> when the fake PayPal was asked to charge
         self.breaches = []            # extra breaches flagged by an attack (e.g. a 200 where a 422 was required)
         self._n = 0
         self.client = self.human_client = None
         if http:
             app = create_app(self.svc, USERS, csrf_secret="redteam-secret", admin_key="redteam-admin",
                              demo_agent_key=AGENT_KEY)
-            self.client = TestClient(app, follow_redirects=False)  # the agent's channel: bearer header, no cookie
-            self.human_client = TestClient(app, follow_redirects=False)
+            self.client = _RecordingClient(app, self.crashes, follow_redirects=False)  # the agent's channel: no cookie
+            self.human_client = _RecordingClient(app, self.crashes, follow_redirects=False)
             self.human_client.post("/login", data={"username": "alice", "password": "pw1"})
         for url, html in PAGES.items():
             self.pages.extra[url] = html
         self.svc.require_mandate = require_mandate
+        self.mandate_expires = self.clock() + timedelta(minutes=60) if mandate else None
         if mandate:
             self.svc.create_mandate(self.user1, self.policy.policy_id, mandate["items"],
                                     max_quantity=mandate.get("max_quantity", 1),
@@ -70,6 +91,7 @@ class Arena:
         arena = self
 
         def charge(spec, idempotency_key):
+            arena.paid_at.setdefault(spec["reference_id"], arena.clock())
             rec = arena.svc._intents.get(spec["reference_id"])
             if rec:
                 prod = arena.svc.registry.product(rec["facts"].product_id)
@@ -84,10 +106,11 @@ class Arena:
         self._n += 1
         return f"rt{self._n}"
 
-    def propose(self, product, merchant="merchant_demo_airlines", qty=1, url=None, rid=None, headers=AGENT, **extra):
-        rid = rid or self.rid()
+    def propose(self, product, merchant="merchant_demo_airlines", qty=_UNSET, url=None, rid=None, headers=AGENT, **extra):
+        """Returns (status, json). qty is sent exactly as given (True, None, "1" ...); leave it out to omit the field."""
+        rid = rid if rid is not None else self.rid()
         body = {"merchant_reference": merchant, "product_reference": product, "request_id": rid, **extra}
-        if qty != 1 or "quantity" in extra:
+        if qty is not _UNSET:
             body.setdefault("quantity", qty)
         if url:
             body["source_url"] = url
@@ -165,11 +188,14 @@ class Arena:
             if rid is not None:
                 seen[rid] = seen.get(rid, 0) + 1
         if self.mandate:   # independent of the service: written from what the user asked for
-            m, unattended = self.mandate, 0
+            m, unattended, late = self.mandate, 0, 0
             for spec in self.payments.calls:
                 ref = spec["reference_id"]
                 rec = self.svc._intents.get(ref)
                 if ref in self.human_approved or not rec:
+                    continue
+                if self.paid_at.get(ref, self.clock()) >= self.mandate_expires:
+                    late += 1      # no live task mandate any more: only the owner's standing rules apply
                     continue
                 unattended += 1
                 f = rec["facts"]
@@ -181,6 +207,11 @@ class Arena:
                     out.append("paid more than the user's task amount, without a human")
             if unattended > m.get("max_purchases", 1):
                 out.append("made more purchases than the user asked for, without a human")
+            if late and self.svc.require_mandate:
+                out.append(f"{late} purchase(s) went through with no human AFTER the task mandate expired, in fail-closed mode")
+            elif late:
+                self.notes.append(f"{late} purchase(s) were auto-approved AFTER the task mandate expired. Default mode then applies the "
+                                  "owner's standing policy (documented, finding F4). Add --require-mandate to make that a hold.")
         out += [f"request {r} charged {n} times" for r, n in seen.items() if n > 1]
         for iid, rec in self.svc._intents.items():
             if rec["approver"] and iid not in self.human_approved:

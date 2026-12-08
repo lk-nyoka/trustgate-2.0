@@ -289,7 +289,7 @@ class TrustService:
 
     def _active_mandate(self, policy_id):
         m = self._mandates.get(policy_id)
-        if m and m["status"] == "ACTIVE" and self.clock() <= m["expires_at"]:
+        if m and m["status"] == "ACTIVE" and self.clock() < m["expires_at"]:   # live strictly before expiry
             return m
         return None
 
@@ -441,7 +441,7 @@ class TrustService:
     def _approve(self, session_token, intent_id):
         rec = self._human_checked(session_token, intent_id)
         policy = self.policies[rec["policy_id"]]
-        if self.clock() > rec["expires_at"]:
+        if self.clock() >= rec["expires_at"]:   # at the exact expiry instant the answer is no
             rec["state"] = "EXPIRED"
             self.audit.append(intent_id, "APPROVAL_EXPIRED", {})
             raise ApprovalError("EXPIRED")
@@ -471,7 +471,7 @@ class TrustService:
                  ("Amount verified", fresh.amount == old.amount),
                  ("Currency verified", fresh.currency == old.currency),
                  ("Policy version verified", policy.version == rec["policy_version"]),
-                 ("Approval window valid", self.clock() <= rec["expires_at"])]
+                 ("Approval window valid", self.clock() < rec["expires_at"])]
         rec["binding_checks"] = [name for name, passed in pairs if passed]  # all pass if we got here
         rec["approver"] = self.auth.session_user(session_token)
         rec["state"] = "APPROVED"
@@ -583,7 +583,7 @@ class TrustService:
         now = self.clock()
         return sum((r["facts"].amount for r in self._intents.values()
                     if r["policy_id"] == policy_id and r["intent_id"] != exclude
-                    and r["state"] == "HELD_FOR_APPROVAL" and r["expires_at"] >= now
+                    and r["state"] == "HELD_FOR_APPROVAL" and r["expires_at"] > now
                     and policy.status == "ACTIVE" and r["policy_version"] == policy.version),
                    Decimal("0"))
 
